@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Download
@@ -165,14 +166,16 @@ private fun HomeworkCard(
                                 onCheckedChange = { onToggle(key, it) },
                             )
                             Column(Modifier.weight(1f)) {
-                                Text(
-                                    h.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(top = 12.dp),
-                                    color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    textDecoration = if (isDone) TextDecoration.LineThrough else null,
-                                )
+                                SelectionContainer {
+                                    Text(
+                                        h.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(top = 12.dp),
+                                        color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        textDecoration = if (isDone) TextDecoration.LineThrough else null,
+                                    )
+                                }
                                 h.timeMinutes?.let {
                                     Text(
                                         "≈ $it мин",

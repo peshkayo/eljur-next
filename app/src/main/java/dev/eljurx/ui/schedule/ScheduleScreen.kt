@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -275,9 +276,11 @@ private fun DayCard(day: ScheduleDay) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (l.homework.isNotEmpty()) {
-                                Text("ДЗ: ${l.homework.joinToString("; ")}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary)
+                                SelectionContainer {
+                                    Text("ДЗ: ${l.homework.joinToString("; ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         }
                     }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
@@ -39,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
 import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.MarkItem
-import dev.eljurx.data.ScheduleDay
 import dev.eljurx.ui.LoadableContent
 import dev.eljurx.ui.MarkDebtsCard
 import dev.eljurx.ui.homeworkKey
@@ -57,13 +57,9 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val session by app.sessionManager.session.collectAsState(initial = dev.eljurx.data.Session())
 
     val today = EljurRepository.todayKey()
-    val weekLater = EljurRepository.dateKey(EljurRepository.addDays(Date(), 7))
 
-    val (schedState, reloadSched) = loadData(today) {
-        repo.schedule(today, weekLater)
-    }
     val (hwState, reloadHw) = loadData(today) {
-        repo.homework(today, weekLater)
+        repo.homework(today, EljurRepository.dateKey(EljurRepository.addDays(Date(), 7)))
     }
     val (marksState, _) = loadData(today) {
         repo.marks(repo.currentPeriod())
@@ -92,12 +88,6 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { Spacer(Modifier.height(4.dp)) }
-            item {
-                LoadableContent(schedState, reloadSched) { days ->
-                    val todayDay = days.firstOrNull { it.date == today }
-                    TodayCard(todayDay)
-                }
-            }
             item {
                 LoadableContent(marksState, { }) { subjects ->
                     // ДЛГ-долги — приоритетный блок сразу под расписанием
@@ -175,82 +165,6 @@ private fun LatestMarksCard(marks: List<Pair<String, MarkItem>>) {
 }
 
 @Composable
-private fun TodayCard(day: ScheduleDay?) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            when {
-                day == null -> Text("Нет данных о расписании")
-                day.holiday != null -> Text("\uD83C\uDF89 ${day.holiday}")
-                day.lessons.isEmpty() -> Text("Сегодня уроков нет")
-                else -> day.lessons.forEach { l ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    if (l.num > 0) "${l.num}" else "•",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                            if (l.startTime != null) {
-                                Text(
-                                    buildString {
-                                        append(l.startTime)
-                                        l.endTime?.let { append("–$it") }
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                        }
-                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(l.name, style = MaterialTheme.typography.bodyLarge,
-                                    modifier = Modifier.weight(1f))
-                                if (l.isControl) {
-                                    Text(
-                                        "контрольная  ",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                                if (l.room.isNotBlank()) {
-                                    Text(
-                                        l.room,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                            val meta = listOfNotNull(
-                                l.teacher.takeIf { it.isNotBlank() },
-                                l.topic.takeIf { it.isNotBlank() },
-                            ).joinToString(" · ")
-                            if (meta.isNotBlank()) {
-                                Text(meta, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (l.homework.isNotEmpty()) {
-                                Text(
-                                    "ДЗ: ${l.homework.joinToString("; ")}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun HomeworkPreview(
     days: List<dev.eljurx.data.HomeworkDay>,
     today: String,
@@ -300,14 +214,16 @@ private fun HomeworkPreview(
                                 )
                             }
                             Spacer(Modifier.height(3.dp))
-                            Text(
-                                h.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurface,
-                                textDecoration = if (isDone)
-                                    androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                            )
+                            SelectionContainer {
+                                Text(
+                                    h.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    textDecoration = if (isDone)
+                                        androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                                )
+                            }
                             Text(
                                 "сдать: $dayTitle" +
                                     (h.timeMinutes?.let { " · ≈$it мин" } ?: ""),
@@ -345,12 +261,14 @@ private fun HomeworkPreview(
                             )
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            h.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.onSurface,
-                        )
+                        SelectionContainer {
+                            Text(
+                                h.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         h.timeMinutes?.let {
                             Text(
                                 "≈ $it мин",
