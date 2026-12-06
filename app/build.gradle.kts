@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,9 +7,22 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+}
+
 android {
     namespace = "dev.eljurx"
     compileSdk = 37
+
+    signingConfigs {
+        create("release") {
+            storeFile = file(localProps.getProperty("ELJURX_STORE_FILE"))
+            storePassword = localProps.getProperty("ELJURX_STORE_PASSWORD")
+            keyAlias = localProps.getProperty("ELJURX_KEY_ALIAS")
+            keyPassword = localProps.getProperty("ELJURX_STORE_PASSWORD")
+        }
+    }
 
     defaultConfig {
         applicationId = "dev.eljurx"
@@ -20,6 +35,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"
