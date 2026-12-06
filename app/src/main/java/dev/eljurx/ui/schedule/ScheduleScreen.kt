@@ -100,6 +100,7 @@ fun ScheduleScreen() {
                             weekday = WEEKDAYS[i],
                             dayNum = dayFmt.format(d),
                             selected = keys[i] == selectedKey,
+                            isToday = keys[i] == todayKey,
                             onClick = { selectedKey = keys[i] },
                         )
                     }
@@ -151,6 +152,7 @@ private fun WeekDayCell(
     weekday: String,
     dayNum: String,
     selected: Boolean,
+    isToday: Boolean,
     onClick: () -> Unit,
 ) {
     Column(
@@ -170,13 +172,20 @@ private fun WeekDayCell(
         Spacer(Modifier.height(2.dp))
         Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-            color = Color.Transparent,
+            color = when {
+                selected -> MaterialTheme.colorScheme.primary
+                isToday -> MaterialTheme.colorScheme.primaryContainer
+                else -> Color.Transparent
+            },
         ) {
             Text(
                 dayNum,
                 style = MaterialTheme.typography.titleSmall,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface,
+                color = when {
+                    selected -> MaterialTheme.colorScheme.onPrimary
+                    isToday -> MaterialTheme.colorScheme.onPrimaryContainer
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                 maxLines = 1,
             )
