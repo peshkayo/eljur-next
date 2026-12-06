@@ -1,6 +1,8 @@
 package dev.eljurx.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,13 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,17 +32,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
 import dev.eljurx.data.EljurRepository
+import dev.eljurx.data.MarkItem
 import dev.eljurx.data.ScheduleDay
 import dev.eljurx.ui.LoadableContent
 import dev.eljurx.ui.MarkDebtsCard
-import dev.eljurx.ui.displayAverage
 import dev.eljurx.ui.homeworkKey
 import dev.eljurx.ui.loadData
+import dev.eljurx.ui.markColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -101,24 +106,15 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     }.sortedBy {
                         EljurRepository.dateSortKey(it.second.fixUntil) ?: "99999999"
                     }
+                    // последние оценки по всем предметам, новые сверху
+                    val latest = subjects.flatMap { s ->
+                        s.marks.map { s.name to it }
+                    }.sortedByDescending {
+                        EljurRepository.dateSortKey(it.second.date) ?: ""
+                    }.take(3)
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (dlgs.isNotEmpty()) MarkDebtsCard(dlgs)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            subjects.take(4).forEach { s ->
-                                Card(Modifier.weight(1f)) {
-                                    Column(Modifier.padding(12.dp)) {
-                                        Text(s.name, style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 1)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            s.displayAverage(),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = averageColor(s.averageText),
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        if (latest.isNotEmpty()) LatestMarksCard(latest)
                     }
                 }
             }
@@ -132,14 +128,49 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     }
 }
 
-private fun averageColor(text: String): Color {
-    val avg = text.trim().replace(',', '.').toDoubleOrNull() ?: return Color.Unspecified
-    if (avg <= 0.0) return Color.Unspecified
-    return when {
-        avg >= 4.5 -> Color(0xFF2E7D32)
-        avg >= 3.5 -> Color(0xFF558B2F)
-        avg >= 2.5 -> Color(0xFFF9A825)
-        else -> Color(0xFFC62828)
+@Composable
+private fun LatestMarksCard(marks: List<Pair<String, MarkItem>>) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Последние оценки", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            marks.forEach { (subject, m) ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(markColor(m)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            m.value,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                        Text(subject, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        if (m.comment.isNotBlank()) {
+                            Text(
+                                m.comment,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Text(
+                        EljurRepository.fmtDate(m.date),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 

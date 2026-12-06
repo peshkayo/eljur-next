@@ -49,6 +49,7 @@ import dev.eljurx.ui.LoadableContent
 import dev.eljurx.ui.MarkDebtsCard
 import dev.eljurx.ui.displayAverage
 import dev.eljurx.ui.loadData
+import dev.eljurx.ui.markColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -302,19 +303,5 @@ private fun MarkDots(marks: List<MarkItem>) {
                     .background(markColor(m)),
             )
         }
-    }
-}
-
-private fun markColor(m: MarkItem): Color {
-    if (m.isDebt) return Color(0xFFD32F2F)
-    if (m.absent) return Color(0xFF9E9E9E)
-    // value может быть "5", "5-", "4+" и т.п. — берём первую цифру
-    return when (m.value.firstOrNull { it.isDigit() }) {
-        '5' -> Color(0xFF43A047)
-        '4' -> Color(0xFF7CB342)
-        '3' -> Color(0xFFFFA726)
-        '2' -> Color(0xFFEF5350)
-        '1' -> Color(0xFFEF5350)
-        else -> Color(0xFF90A4AE)
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.LinkAnnotation
@@ -150,6 +151,21 @@ fun MarkDebtsCard(dlgs: List<Pair<String, MarkItem>>) {
                 }
             }
         }
+    }
+}
+
+/** Цвет отметки: по первой цифре значения, ДЛГ — красный, «н»/«оп» — серый. */
+fun markColor(m: MarkItem): Color {
+    if (m.isDebt) return Color(0xFFD32F2F)
+    if (m.absent) return Color(0xFF9E9E9E)
+    // value может быть "5", "5-", "4+" и т.п. — берём первую цифру
+    return when (m.value.firstOrNull { it.isDigit() }) {
+        '5' -> Color(0xFF43A047)
+        '4' -> Color(0xFF7CB342)
+        '3' -> Color(0xFFFFA726)
+        '2' -> Color(0xFFEF5350)
+        '1' -> Color(0xFFEF5350)
+        else -> Color(0xFF90A4AE)
     }
 }
 
