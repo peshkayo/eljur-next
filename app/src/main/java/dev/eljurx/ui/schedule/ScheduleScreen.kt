@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,7 +100,6 @@ fun ScheduleScreen() {
                             weekday = WEEKDAYS[i],
                             dayNum = dayFmt.format(d),
                             selected = keys[i] == selectedKey,
-                            isToday = keys[i] == todayKey,
                             onClick = { selectedKey = keys[i] },
                         )
                     }
@@ -153,7 +151,6 @@ private fun WeekDayCell(
     weekday: String,
     dayNum: String,
     selected: Boolean,
-    isToday: Boolean,
     onClick: () -> Unit,
 ) {
     Column(
@@ -173,20 +170,13 @@ private fun WeekDayCell(
         Spacer(Modifier.height(2.dp))
         Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-            color = when {
-                selected -> MaterialTheme.colorScheme.primary
-                isToday -> MaterialTheme.colorScheme.primaryContainer
-                else -> Color.Transparent
-            },
+            color = Color.Transparent,
         ) {
             Text(
                 dayNum,
                 style = MaterialTheme.typography.titleSmall,
-                color = when {
-                    selected -> MaterialTheme.colorScheme.onPrimary
-                    isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                 maxLines = 1,
             )
@@ -196,23 +186,13 @@ private fun WeekDayCell(
 
 @Composable
 private fun DayCard(day: ScheduleDay) {
-    val isToday = day.date == EljurRepository.todayKey()
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = if (isToday) CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ) else CardDefaults.cardColors(),
-    ) {
+    Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     day.title.ifBlank { EljurRepository.fmtDate(day.date) },
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (isToday) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurface,
                 )
-                if (isToday) Text("сегодня", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary)
             }
             if (day.holiday != null) {
                 Text(day.holiday, style = MaterialTheme.typography.bodyMedium,
