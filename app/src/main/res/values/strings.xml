@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ЭлЖур Дневник</string>
+    <string name="widget_schedule_desc">Уроки на сегодня</string>
+    <string name="widget_homework_desc">Домашние задания на сегодня</string>
+</resources>

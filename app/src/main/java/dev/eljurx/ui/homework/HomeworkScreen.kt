@@ -1,0 +1,334 @@
+package dev.eljurx.ui.homework
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import android.content.ClipData
+import android.widget.Toast
+import dev.eljurx.EljurApp
+import dev.eljurx.data.EljurRepository
+import dev.eljurx.data.FileDownloads
+import dev.eljurx.data.HomeworkDay
+import dev.eljurx.data.HomeworkFile
+import dev.eljurx.data.Session
+import dev.eljurx.ui.LoadableContent
+import dev.eljurx.ui.homeworkKey
+import dev.eljurx.ui.loadData
+import java.util.Date
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeworkScreen() {
+    val app = LocalContext.current.applicationContext as EljurApp
+    val repo = app.repository
+    val session by app.sessionManager.session.collectAsState(initial = Session())
+    val scope = rememberCoroutineScope()
+
+    val today = EljurRepository.todayKey()
+    val from = today
+    val to = EljurRepository.dateKey(EljurRepository.addDays(Date(), 14))
+    val (state, reload) = loadData(from) { repo.homework(from, to) }
+    var fileDialog by remember { mutableStateOf<HomeworkFile?>(null) }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Домашние задания") })
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            LoadableContent(state, reload) { days ->
+                val done = session.doneHomework
+                val pinned = session.pinnedHomework
+                val nonEmpty = days.filter { it.items.isNotEmpty() }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (nonEmpty.isEmpty()) {
+                        item {
+                            Text(
+                                "Заданий нет",
+                                Modifier.padding(top = 24.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(nonEmpty) { day ->
+                            HomeworkCard(day, done, pinned, onFileClick = { fileDialog = it }, onToggle = { key, checked ->
+                                scope.launch { repo.setHomeworkDone(key, checked) }
+                            }, onTogglePin = { key, pin ->
+                                scope.launch { repo.setHomeworkPinned(key, pin) }
+                            })
+                        }
+                    }
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
+            }
+        }
+    }
+
+    fileDialog?.let { f ->
+        HomeworkFileDialog(f, onDismiss = { fileDialog = null })
+    }
+}
+
+@Composable
+private fun HomeworkCard(
+    day: HomeworkDay,
+    done: Set<String>,
+    pinned: Set<String>,
+    onFileClick: (HomeworkFile) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onTogglePin: (String, Boolean) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    day.title.ifBlank { EljurRepository.fmtDate(day.date) },
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            // группируем по предмету: файлы показываем один раз на группу
+            day.items.groupBy { it.subject }.forEach { (subject, items) ->
+                Column(Modifier.padding(top = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                subject,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                        if (items.any { it.individual }) {
+                            Text(" · индивидуальное", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary)
+                        }
+                    }
+                    items.first().files.forEach { f ->
+                        Spacer(Modifier.height(4.dp))
+                        FileRow(f, onClick = { onFileClick(f) })
+                    }
+                    items.forEach { h ->
+                        val key = homeworkKey(day.date, h)
+                        val isDone = done.contains(key)
+                        val isPinned = pinned.contains(key)
+                        Row(verticalAlignment = Alignment.Top) {
+                            Checkbox(
+                                checked = isDone,
+                                onCheckedChange = { onToggle(key, it) },
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    h.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(top = 12.dp),
+                                    color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    textDecoration = if (isDone) TextDecoration.LineThrough else null,
+                                )
+                                h.timeMinutes?.let {
+                                    Text(
+                                        "≈ $it мин",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onTogglePin(key, !isPinned) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = if (isPinned) "Открепить" else "Закрепить",
+                                    tint = if (isPinned) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileRow(f: HomeworkFile, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+    ) {
+        Icon(
+            Icons.Filled.AttachFile, contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.height(18.dp),
+        )
+        Spacer(Modifier.padding(2.dp))
+        Text(
+            f.name,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            textDecoration = TextDecoration.Underline,
+        )
+    }
+}
+
+@Composable
+private fun HomeworkFileDialog(f: HomeworkFile, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+
+    fun download(openAfter: Boolean) {
+        scope.launch {
+            busy = true
+            try {
+                if (FileDownloads.find(context, f.url) != null && !openAfter) {
+                    toast("Файл уже скачан")
+                } else {
+                    val file = FileDownloads.download(context, f.url, f.name)
+                    toast(if (openAfter) "Открываю ${file.name}" else "Сохранено: ${file.name}")
+                    if (openAfter) {
+                        runCatching { FileDownloads.open(context, file) }
+                            .onFailure { toast("Не удалось открыть файл") }
+                    }
+                }
+            } catch (e: Exception) {
+                toast("Ошибка загрузки: ${e.message ?: "нет сети"}")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(f.name, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                FileAction(
+                    icon = { Icon(Icons.Filled.Download, null) },
+                    label = "Скачать",
+                    enabled = !busy,
+                ) { download(openAfter = false) }
+                FileAction(
+                    icon = {
+                        if (busy) CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                        ) else Icon(Icons.Filled.OpenInBrowser, null)
+                    },
+                    label = if (busy) "Загрузка…" else "Скачать и открыть",
+                    enabled = !busy,
+                ) { download(openAfter = true) }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                FileAction(
+                    icon = { Icon(Icons.Filled.Share, null) },
+                    label = "Скопировать ссылку",
+                    enabled = !busy,
+                ) {
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("link", f.url)))
+                        toast("Ссылка скопирована")
+                    }
+                }
+                FileAction(
+                    icon = { Icon(Icons.Filled.OpenInBrowser, null) },
+                    label = "Открыть в браузере",
+                    enabled = !busy,
+                ) {
+                    openUrl(context, f.url)
+                    onDismiss()
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Отмена") }
+        },
+    )
+}
+
+@Composable
+private fun FileAction(
+    icon: @Composable () -> Unit,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 12.dp),
+    ) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.padding(end = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) { icon() }
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+private fun openUrl(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        )
+    }
+}

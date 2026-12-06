@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background_start">#5B8CFF</color>
+    <color name="ic_launcher_background_end">#2B4BD8</color>
+
+    <!-- виджеты -->
+    <color name="widget_bg">#F0F2F9</color>
+    <color name="widget_bg_stroke">#DDE1EE</color>
+    <color name="widget_text">#191C23</color>
+    <color name="widget_dim">#5A6072</color>
+    <color name="widget_accent">#3B6BF5</color>
+</resources>
