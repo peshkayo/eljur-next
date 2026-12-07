@@ -39,6 +39,7 @@ import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.HomeworkItem
 import dev.eljurx.data.MarkItem
 import dev.eljurx.data.SubjectMarks
+import kotlinx.coroutines.CancellationException
 
 sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>
@@ -55,6 +56,8 @@ fun <T> loadData(vararg keys: Any?, loader: suspend () -> T): Pair<Loadable<T>, 
     val state by produceState<Loadable<T>>(Loadable.Loading, *keys, tick) {
         value = try {
             Loadable.Ok(loader())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Loadable.Err(e.message ?: "Ошибка загрузки")
         }

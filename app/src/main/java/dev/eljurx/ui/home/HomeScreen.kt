@@ -171,13 +171,17 @@ private fun HomeworkPreview(
     done: Set<String>,
     pinned: Set<String>,
 ) {
-    // закреплённые задания со всех дней недели — в приоритете
+    // закреплённые задания со всех дней недели — в приоритете;
+    // выполненные на главном экране не показываем
     val pinnedItems = days.flatMap { day ->
-        day.items.filter { homeworkKey(day.date, it) in pinned }
-            .map { Triple(day.date, day.title.ifBlank { EljurRepository.fmtDate(day.date) }, it) }
+        day.items.filter {
+            val k = homeworkKey(day.date, it)
+            k in pinned && k !in done
+        }.map { Triple(day.date, day.title.ifBlank { EljurRepository.fmtDate(day.date) }, it) }
     }.sortedBy { it.first }
     val todayDay = days.firstOrNull { it.date == today }
     val todayItems = todayDay?.items.orEmpty()
+        .filter { homeworkKey(today, it) !in done }
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
