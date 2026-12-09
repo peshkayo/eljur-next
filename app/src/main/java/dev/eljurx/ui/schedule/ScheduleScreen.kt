@@ -1,28 +1,24 @@
 package dev.eljurx.ui.schedule
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,21 +28,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
 import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.ScheduleDay
-import dev.eljurx.ui.LoadableContent
-import dev.eljurx.ui.loadData
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Locale
-
-private val WEEKDAYS = listOf("ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС")
-private val dayFmt = SimpleDateFormat("d", Locale.US)
+import dev.eljurx.ui.DayPager
+import dev.eljurx.ui.WeekStrip
+import dev.eljurx.ui.rememberWeekCache
+import dev.eljurx.ui.weekKeys
+import dev.eljurx.ui.weekOffsetFor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,140 +46,87 @@ fun ScheduleScreen() {
     val repo = app.repository
 
     var weekOffset by remember { mutableIntStateOf(0) }
+    val keys = weekKeys(weekOffset)
 
-    // даты пн–вс отображаемой недели
-    val weekDates = remember(weekOffset) {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, weekOffset * 7)
-        cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-        (0..6).map {
-            val d = cal.time
-            cal.add(Calendar.DAY_OF_YEAR, 1)
-            d
-        }
+    // кэш по неделям: соседние недели предзагружаются — свайп бесшовный
+    val (days, weekError, reloadWeek) = rememberWeekCache(weekOffset) { f, t ->
+        repo.schedule(f, t)
     }
-    val keys = weekDates.map { EljurRepository.dateKey(it) }
-    val from = keys.first()
-    val to = keys.last()
-
-    val (state, reload) = loadData(from) { repo.schedule(from, to) }
 
     val todayKey = EljurRepository.todayKey()
-    var selectedKey by remember(weekOffset) {
-        mutableStateOf(todayKey.takeIf { it in keys } ?: from)
+    var selectedKey by remember { mutableStateOf(todayKey) }
+
+    fun setWeekOffset(newOffset: Int) {
+        val newKeys = weekKeys(newOffset)
+        if (selectedKey !in newKeys) {
+            val idx = keys.indexOf(selectedKey).coerceIn(0, newKeys.lastIndex)
+            selectedKey = newKeys[idx]
+        }
+        weekOffset = newOffset
+    }
+
+    fun selectDay(key: String) {
+        selectedKey = key
+        weekOffset = weekOffsetFor(key)
     }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Расписание") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            // лента недели: стрелки + 7 дней
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { weekOffset-- }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Назад")
-                }
-                Row(
-                    Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    weekDates.forEachIndexed { i, d ->
-                        WeekDayCell(
-                            modifier = Modifier.weight(1f),
-                            weekday = WEEKDAYS[i],
-                            dayNum = dayFmt.format(d),
-                            selected = keys[i] == selectedKey,
-                            isToday = keys[i] == todayKey,
-                            onClick = { selectedKey = keys[i] },
-                        )
-                    }
-                }
-                IconButton(onClick = { weekOffset++ }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Вперёд")
-                }
-            }
-            Text(
-                "${EljurRepository.fmtDate(from)} — ${EljurRepository.fmtDate(to)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            WeekStrip(
+                weekOffset = weekOffset,
+                selectedKey = selectedKey,
+                onWeekChange = ::setWeekOffset,
+                onSelectDay = ::selectDay,
             )
-            if (weekOffset != 0) {
-                androidx.compose.material3.TextButton(
-                    onClick = { weekOffset = 0 },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                ) { Text("Текущая неделя") }
-            }
             Spacer(Modifier.height(4.dp))
-            LoadableContent(state, reload) { days ->
-                val day = days.firstOrNull { it.date == selectedKey }
-                if (day != null) {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item { DayCard(day) }
-                        item { Spacer(Modifier.height(16.dp)) }
-                    }
-                } else {
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+            if (days == null) {
+                Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    if (weekError != null) {
                         Text(
-                            "Нет данных за этот день",
+                            weekError,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = reloadWeek) { Text("Повторить") }
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+            } else {
+                DayPager(selectedKey, onSelectDay = ::selectDay) { sel ->
+                    val day = days.firstOrNull {
+                        EljurRepository.dateSortKey(it.date) == sel
+                    }
+                    if (day != null) {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            item { DayCard(day) }
+                            item { Spacer(Modifier.height(16.dp)) }
+                        }
+                    } else {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight()
+                                .padding(top = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                "Нет данных за этот день",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun WeekDayCell(
-    modifier: Modifier = Modifier,
-    weekday: String,
-    dayNum: String,
-    selected: Boolean,
-    isToday: Boolean,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 1.dp, vertical = 4.dp),
-    ) {
-        Text(
-            weekday,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(2.dp))
-        Surface(
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-            color = when {
-                selected -> MaterialTheme.colorScheme.primary
-                isToday -> MaterialTheme.colorScheme.primaryContainer
-                else -> Color.Transparent
-            },
-        ) {
-            Text(
-                dayNum,
-                style = MaterialTheme.typography.titleSmall,
-                color = when {
-                    selected -> MaterialTheme.colorScheme.onPrimary
-                    isToday -> MaterialTheme.colorScheme.onPrimaryContainer
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                maxLines = 1,
-            )
         }
     }
 }

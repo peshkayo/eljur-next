@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
@@ -37,6 +36,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,10 +56,12 @@ import dev.eljurx.data.FileDownloads
 import dev.eljurx.data.HomeworkDay
 import dev.eljurx.data.HomeworkFile
 import dev.eljurx.data.Session
-import dev.eljurx.ui.LoadableContent
+import dev.eljurx.ui.DayPager
+import dev.eljurx.ui.WeekStrip
 import dev.eljurx.ui.homeworkKey
-import dev.eljurx.ui.loadData
-import java.util.Date
+import dev.eljurx.ui.rememberWeekCache
+import dev.eljurx.ui.weekKeys
+import dev.eljurx.ui.weekOffsetFor
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,41 +72,90 @@ fun HomeworkScreen() {
     val session by app.sessionManager.session.collectAsState(initial = Session())
     val scope = rememberCoroutineScope()
 
-    val today = EljurRepository.todayKey()
-    val from = today
-    val to = EljurRepository.dateKey(EljurRepository.addDays(Date(), 14))
-    val (state, reload) = loadData(from) { repo.homework(from, to) }
+    var weekOffset by remember { mutableIntStateOf(0) }
+    val keys = weekKeys(weekOffset)
+
+    // кэш по неделям: соседние недели предзагружаются — свайп бесшовный
+    val (days, weekError, reloadWeek) = rememberWeekCache(weekOffset) { f, t ->
+        repo.homework(f, t)
+    }
     var fileDialog by remember { mutableStateOf<HomeworkFile?>(null) }
+
+    val todayKey = EljurRepository.todayKey()
+    var selectedKey by remember { mutableStateOf(todayKey) }
+
+    fun setWeekOffset(newOffset: Int) {
+        val newKeys = weekKeys(newOffset)
+        if (selectedKey !in newKeys) {
+            val idx = keys.indexOf(selectedKey).coerceIn(0, newKeys.lastIndex)
+            selectedKey = newKeys[idx]
+        }
+        weekOffset = newOffset
+    }
+
+    fun selectDay(key: String) {
+        selectedKey = key
+        weekOffset = weekOffsetFor(key)
+    }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Домашние задания") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            Spacer(Modifier.height(8.dp))
-            LoadableContent(state, reload) { days ->
+            WeekStrip(
+                weekOffset = weekOffset,
+                selectedKey = selectedKey,
+                onWeekChange = ::setWeekOffset,
+                onSelectDay = ::selectDay,
+            )
+            Spacer(Modifier.height(4.dp))
+            if (days == null) {
+                Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    if (weekError != null) {
+                        Text(
+                            weekError,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(onClick = reloadWeek) { Text("Повторить") }
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+            } else {
                 val done = session.doneHomework
                 val pinned = session.pinnedHomework
-                val nonEmpty = days.filter { it.items.isNotEmpty() }
-
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (nonEmpty.isEmpty()) {
-                        item {
-                            Text(
-                                "Заданий нет",
-                                Modifier.padding(top = 24.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        items(nonEmpty) { day ->
-                            HomeworkCard(day, done, pinned, onFileClick = { fileDialog = it }, onToggle = { key, checked ->
-                                scope.launch { repo.setHomeworkDone(key, checked) }
-                            }, onTogglePin = { key, pin ->
-                                scope.launch { repo.setHomeworkPinned(key, pin) }
-                            })
-                        }
+                DayPager(selectedKey, onSelectDay = ::selectDay) { sel ->
+                    val day = days.firstOrNull {
+                        EljurRepository.dateSortKey(it.date) == sel
                     }
-                    item { Spacer(Modifier.height(16.dp)) }
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (day == null || day.items.isEmpty()) {
+                            item {
+                                Text(
+                                    "Заданий нет",
+                                    Modifier.padding(top = 24.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            item {
+                                HomeworkCard(day, done, pinned, onFileClick = { fileDialog = it }, onToggle = { key, checked ->
+                                    scope.launch { repo.setHomeworkDone(key, checked) }
+                                }, onTogglePin = { key, pin ->
+                                    scope.launch { repo.setHomeworkPinned(key, pin) }
+                                })
+                            }
+                        }
+                        item { Spacer(Modifier.height(16.dp)) }
+                    }
                 }
             }
         }

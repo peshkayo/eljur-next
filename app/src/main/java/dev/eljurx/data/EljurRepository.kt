@@ -158,6 +158,11 @@ class EljurRepository(
         parseMarks(result)
     }
 
+    /** Оценки за произвольный диапазон дат yyyyMMdd. */
+    suspend fun marksRange(from: String, to: String): List<SubjectMarks> = authed { s ->
+        parseMarks(callCached("getmarks", s, mapOf("days" to "$from-$to")))
+    }
+
     suspend fun finalAssessments(): List<FinalAssessment> = authed { s ->
         parseFinalAssessments(callCached("getfinalassessments", s))
     }

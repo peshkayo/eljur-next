@@ -31,6 +31,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +49,7 @@ import dev.eljurx.ui.markColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,11 +57,16 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val app = LocalContext.current.applicationContext as EljurApp
     val repo = app.repository
     val session by app.sessionManager.session.collectAsState(initial = dev.eljurx.data.Session())
+    val scope = rememberCoroutineScope()
 
     val today = EljurRepository.todayKey()
 
+    // захватываем и прошедшие дни — закреплённые задания не должны пропадать
     val (hwState, reloadHw) = loadData(today) {
-        repo.homework(today, EljurRepository.dateKey(EljurRepository.addDays(Date(), 7)))
+        repo.homework(
+            EljurRepository.dateKey(EljurRepository.addDays(Date(), -14)),
+            EljurRepository.dateKey(EljurRepository.addDays(Date(), 14)),
+        )
     }
     val (marksState, _) = loadData(today) {
         repo.marks(repo.currentPeriod())
@@ -110,7 +117,10 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
             }
             item {
                 LoadableContent(hwState, reloadHw) { days ->
-                    HomeworkPreview(days, today, session.doneHomework, session.pinnedHomework)
+                    HomeworkPreview(
+                        days, today, session.doneHomework, session.pinnedHomework,
+                        onUnpin = { key -> scope.launch { repo.setHomeworkPinned(key, false) } },
+                    )
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -170,14 +180,13 @@ private fun HomeworkPreview(
     today: String,
     done: Set<String>,
     pinned: Set<String>,
+    onUnpin: (String) -> Unit,
 ) {
-    // закреплённые задания со всех дней недели — в приоритете;
-    // выполненные на главном экране не показываем
+    // закреплённые задания со всех загруженных дней (включая прошедшие) — в приоритете;
+    // выполненные показываем зачёркнутыми, открепить можно прямо отсюда
     val pinnedItems = days.flatMap { day ->
-        day.items.filter {
-            val k = homeworkKey(day.date, it)
-            k in pinned && k !in done
-        }.map { Triple(day.date, day.title.ifBlank { EljurRepository.fmtDate(day.date) }, it) }
+        day.items.filter { homeworkKey(day.date, it) in pinned }
+            .map { Triple(day.date, day.title.ifBlank { EljurRepository.fmtDate(day.date) }, it) }
     }.sortedBy { it.first }
     val todayDay = days.firstOrNull { it.date == today }
     val todayItems = todayDay?.items.orEmpty()
@@ -199,12 +208,14 @@ private fun HomeworkPreview(
                     val key = homeworkKey(date, h)
                     val isDone = done.contains(key)
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Icon(
-                            Icons.Filled.PushPin, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 2.dp).height(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
+                        IconButton(onClick = { onUnpin(key) }) {
+                            Icon(
+                                Icons.Filled.PushPin, contentDescription = "Открепить",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
                         Column(Modifier.weight(1f)) {
                             Surface(
                                 shape = MaterialTheme.shapes.small,
