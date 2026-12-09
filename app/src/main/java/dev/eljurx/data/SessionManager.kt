@@ -27,6 +27,7 @@ data class Session(
     val accentId: String = "blue",      // id из Accents или "dynamic"
     val amoled: Boolean = false,        // чисто чёрный тёмный фон
     val buttonStyle: String = "round",  // round | rect
+    val styleId: String = "material",   // material | expressive
 ) {
     val isLoggedIn get() = token.isNotBlank() && vendor.isNotBlank()
 }
@@ -49,6 +50,7 @@ class SessionManager(private val context: Context) {
         val ACCENT_ID = stringPreferencesKey("accent_id")
         val AMOLED = stringPreferencesKey("amoled")
         val BUTTON_STYLE = stringPreferencesKey("button_style")
+        val STYLE_ID = stringPreferencesKey("style_id")
     }
 
     val session: Flow<Session> = context.dataStore.data.map { p ->
@@ -68,6 +70,7 @@ class SessionManager(private val context: Context) {
             accentId = p[Keys.ACCENT_ID] ?: "blue",
             amoled = p[Keys.AMOLED]?.toBoolean() ?: false,
             buttonStyle = p[Keys.BUTTON_STYLE] ?: "round",
+            styleId = p[Keys.STYLE_ID] ?: "material",
         )
     }
 
@@ -119,6 +122,10 @@ class SessionManager(private val context: Context) {
 
     suspend fun setButtonStyle(style: String) {
         context.dataStore.edit { p -> p[Keys.BUTTON_STYLE] = style }
+    }
+
+    suspend fun setStyleId(id: String) {
+        context.dataStore.edit { p -> p[Keys.STYLE_ID] = id }
     }
 
     suspend fun current(): Session = session.first()

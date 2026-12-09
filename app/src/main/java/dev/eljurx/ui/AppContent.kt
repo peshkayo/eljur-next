@@ -79,6 +79,7 @@ fun MainActivityContent() {
         darkTheme = darkTheme,
         accentId = session.accentId,
         amoled = session.amoled,
+        styleId = session.styleId,
     ) {
         val nav = rememberNavController()
         val startRoute = if (session.isLoggedIn) "home" else "login"

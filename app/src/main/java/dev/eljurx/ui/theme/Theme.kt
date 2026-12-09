@@ -1,8 +1,14 @@
 package dev.eljurx.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -135,27 +141,35 @@ fun appButtonShape(style: String): androidx.compose.ui.graphics.Shape =
         androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
     }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EljurTheme(
     darkTheme: Boolean? = null,   // null = как в системе
     accentId: String = "blue",
     amoled: Boolean = false,
+    styleId: String = "material", // material | expressive
     content: @Composable () -> Unit,
 ) {
     val dark = darkTheme ?: isSystemInDarkTheme()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val expressive = styleId == "expressive"
 
     var scheme = if (accentId == "dynamic" &&
         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
     ) {
         if (dark) {
-            androidx.compose.material3.dynamicDarkColorScheme(context)
+            dynamicDarkColorScheme(context)
         } else {
-            androidx.compose.material3.dynamicLightColorScheme(context)
+            dynamicLightColorScheme(context)
         }
     } else {
         val accent = accentById(accentId)
-        (if (dark) DarkColors else LightColors).copy(
+        val base = when {
+            expressive && !dark -> expressiveLightColorScheme()
+            dark -> DarkColors
+            else -> LightColors
+        }
+        base.copy(
             primary = if (dark) accent.darkPrimary else accent.lightPrimary,
             onPrimary = if (dark) Color(0xFF1C1B20) else Color.White,
             primaryContainer = if (dark) accent.darkPrimaryContainer else accent.lightPrimaryContainer,
@@ -177,5 +191,13 @@ fun EljurTheme(
         )
     }
 
-    MaterialTheme(colorScheme = scheme, content = content)
+    if (expressive) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = MotionScheme.expressive(),
+            content = content,
+        )
+    } else {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }

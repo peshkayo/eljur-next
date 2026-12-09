@@ -100,6 +100,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Оформление", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
+                    Text("Стиль", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("material" to "Material", "expressive" to "Экспрессивный")
+                            .forEach { (style, label) ->
+                                val selected = session.styleId == style
+                                if (selected) {
+                                    Button(onClick = {}, shape = btnShape) { Text(label) }
+                                } else {
+                                    OutlinedButton(onClick = {
+                                        scope.launch { app.sessionManager.setStyleId(style) }
+                                    }, shape = btnShape) { Text(label) }
+                                }
+                            }
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Text("Тема", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
