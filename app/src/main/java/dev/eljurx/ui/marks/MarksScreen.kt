@@ -58,6 +58,7 @@ import dev.eljurx.data.SubjectMarks
 import dev.eljurx.data.FinalAssessment
 import dev.eljurx.ui.DayPager
 import dev.eljurx.ui.LoadableContent
+import dev.eljurx.ui.MarkBadge
 import dev.eljurx.ui.MarkDebtsCard
 import dev.eljurx.ui.WeekStrip
 import dev.eljurx.ui.displayAverage
@@ -261,19 +262,7 @@ private fun DaySubjectMarksCard(subject: String, marks: List<MarkItem>) {
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(markColor(m)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                m.value,
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                        }
+                        MarkBadge(m, 30.dp)
                         Column(Modifier.padding(start = 10.dp).weight(1f)) {
                             if (m.comment.isNotBlank()) {
                                 Text(
@@ -359,16 +348,7 @@ private fun SubjectCard(s: SubjectMarks) {
                 Spacer(Modifier.height(10.dp))
                 s.marks.sortedByDescending { it.date }.forEach { m ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        Box(
-                            Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(markColor(m)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(m.value, color = Color.White,
-                                style = MaterialTheme.typography.labelSmall)
-                        }
+                        MarkBadge(m, 26.dp)
                         Column(Modifier.padding(start = 10.dp)) {
                             Text(
                                 EljurRepository.fmtDate(m.date),

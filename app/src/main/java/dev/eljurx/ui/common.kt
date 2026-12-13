@@ -1,5 +1,6 @@
 package dev.eljurx.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material.icons.Icons
@@ -29,11 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.HomeworkItem
@@ -153,6 +157,42 @@ fun MarkDebtsCard(dlgs: List<Pair<String, MarkItem>>) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** Коэффициент веса оценки («×2»); null — обычная оценка без веса. */
+val MarkItem.weightLabel: String?
+    get() = weight?.takeIf { it != 1.0 }?.let { w ->
+        val num = if (w == kotlin.math.floor(w)) w.toLong().toString() else w.toString()
+        "×$num"
+    }
+
+/** Цветной кружок с оценкой + коэффициент веса («×2»), если он ≠ 1. */
+@Composable
+fun MarkBadge(m: MarkItem, size: Dp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(markColor(m)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                m.value,
+                color = Color.White,
+                style = if (size >= 30.dp) MaterialTheme.typography.titleSmall
+                    else MaterialTheme.typography.labelSmall,
+            )
+        }
+        m.weightLabel?.let {
+            Text(
+                it,
+                Modifier.padding(start = 4.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

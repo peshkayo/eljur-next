@@ -1,8 +1,6 @@
 package dev.eljurx.ui.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
@@ -34,18 +31,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
 import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.MarkItem
 import dev.eljurx.ui.LoadableContent
+import dev.eljurx.ui.MarkBadge
 import dev.eljurx.ui.MarkDebtsCard
 import dev.eljurx.ui.homeworkKey
 import dev.eljurx.ui.loadData
-import dev.eljurx.ui.markColor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -139,19 +134,7 @@ private fun LatestMarksCard(marks: List<Pair<String, MarkItem>>) {
                     Modifier.fillMaxWidth().padding(vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(markColor(m)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            m.value,
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
+                    MarkBadge(m, 26.dp)
                     Column(Modifier.padding(start = 10.dp).weight(1f)) {
                         Text(subject, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                         if (m.comment.isNotBlank()) {

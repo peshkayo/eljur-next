@@ -18,6 +18,8 @@ internal fun JsonElement?.str(): String? =
 internal fun JsonObject.str(key: String): String? = this[key].str()
 internal fun JsonObject.num(key: String): Double? =
     (this[key] as? JsonPrimitive)?.doubleOrNull
+internal fun JsonObject.dbl(key: String): Double? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
 internal fun JsonObject.bool(key: String): Boolean =
     (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
 internal fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
@@ -101,6 +103,7 @@ data class MarkItem(
     val absent: Boolean,
     val isDebt: Boolean = false,       // ДЛГ — долг, можно исправить
     val fixUntil: String? = null,      // «исправить до» — дедлайн
+    val weight: Double? = null,        // коэффициент веса оценки (weight/weight_float)
 )
 
 data class SubjectMarks(
@@ -295,6 +298,19 @@ private val DEBT_DATE_KEYS = listOf(
     "until", "deadline", "do_date", "ispravlenie_do",
 )
 
+private val COMMENT_TEXT_KEYS = listOf("text", "comment", "value", "title")
+
+/** Текст комментария: строка, объект с текстовым полем или массив таких значений. */
+private fun commentText(el: JsonElement?): String = when (el) {
+    is JsonPrimitive -> el.contentOrNull?.takeIf { it != "null" }?.trim() ?: ""
+    is JsonObject -> COMMENT_TEXT_KEYS
+        .firstNotNullOfOrNull { commentText(el[it]).takeIf(String::isNotBlank) } ?: ""
+    is JsonArray -> el.map { commentText(it) }
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
+    else -> ""
+}
+
 private val DATE_IN_TEXT = Regex("""\d{2}[.\-/]\d{2}[.\-/]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{8}""")
 
 /** Первая дата в свободном тексте (для «исправить до …» из комментария). */
@@ -341,11 +357,21 @@ fun parseMarks(result: JsonObject): List<SubjectMarks> {
             val isDebt = value.lowercase() in setOf("длг", "долг")
                 || m.str("type")?.equals("dolg", ignoreCase = true) == true
                 || m.bool("dolg")
-            val comment = m.str("comment")?.takeIf { it != "null" } ?: ""
+            // Комментарий к оценке: comment + lesson_comment (в зависимости от
+            // школы/версии API текст может лежать в любом из них)
+            val comment = listOf(
+                commentText(m["comment"]),
+                commentText(m["lesson_comment"]),
+            ).map { stripHtml(it).trim() }
+                .filter { it.isNotBlank() && it != "null" }
+                .distinct()
+                .joinToString("\n")
             val fixUntil = if (isDebt) {
                 DEBT_DATE_KEYS.firstNotNullOfOrNull { m.str(it) }
                     ?: extractFirstDate(comment)
             } else null
+            // вес оценки («коэффициент»): weight_float точнее, weight — целочисленный
+            val weight = m.dbl("weight_float") ?: m.dbl("weight")
             MarkItem(
                 value = value,
                 date = m.str("date") ?: "",
@@ -353,6 +379,7 @@ fun parseMarks(result: JsonObject): List<SubjectMarks> {
                 absent = absent,
                 isDebt = isDebt,
                 fixUntil = fixUntil,
+                weight = weight,
             )
         }.sortedBy { it.date }
         val avgText = o.str("average") ?: o["averageConvert"]?.jsonPrimitive?.contentOrNull ?: ""
