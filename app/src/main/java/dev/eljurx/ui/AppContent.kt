@@ -19,6 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import dev.eljurx.ui.widget.WidgetRefresher
+import dev.eljurx.notify.SyncWorker
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -56,17 +59,22 @@ fun MainActivityContent() {
     val notifPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33) {
+    val notificationsWanted = session.isLoggedIn && (session.notifyMarks || session.notifyHomework)
+    LaunchedEffect(notificationsWanted) {
+        if (Build.VERSION.SDK_INT >= 33 && notificationsWanted) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-
-    // запуск синхронизации после входа
-    LaunchedEffect(session.isLoggedIn) {
+    LaunchedEffect(session.accountId) {
+        if (session.isLoggedIn) runCatching { app.repository.refreshProfile() }
+    }
+    LaunchedEffect(session.accountId, session.syncIntervalHours) {
+        if (session.isLoggedIn) SyncWorker.schedule(app, session.syncIntervalHours)
+    }
+    LaunchedEffect(session.scopeId) {
         if (session.isLoggedIn) {
-            dev.eljurx.notify.SyncWorker.schedule(app, session.syncIntervalHours)
-            dev.eljurx.notify.SyncWorker.syncNow(app)
+            WidgetRefresher.refresh(app)
+            SyncWorker.syncNow(app)
         }
     }
 
@@ -81,52 +89,49 @@ fun MainActivityContent() {
         amoled = session.amoled,
         styleId = session.styleId,
     ) {
-        val nav = rememberNavController()
-        val startRoute = if (session.isLoggedIn) "home" else "login"
-        val backStack by nav.currentBackStackEntryAsState()
-        val currentRoute = backStack?.destination?.route
+        val revision by app.repository.revision.collectAsState()
+        androidx.compose.runtime.CompositionLocalProvider(LocalRevision provides revision) {
+            key(session.scopeId) {
+                val nav = rememberNavController()
+                val startRoute = if (session.isLoggedIn) "home" else "login"
+                val backStack by nav.currentBackStackEntryAsState()
+                val currentRoute = backStack?.destination?.route
 
-        Scaffold(
-            bottomBar = {
-                if (session.isLoggedIn && currentRoute in tabs.map { it.route }) {
-                    NavigationBar {
-                        tabs.forEach { tab ->
-                            NavigationBarItem(
-                                selected = currentRoute == tab.route,
-                                onClick = {
-                                    nav.navigate(tab.route) {
-                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            )
+                Scaffold(
+                    bottomBar = {
+                        if (session.isLoggedIn && currentRoute in tabs.map { it.route }) {
+                            NavigationBar {
+                                tabs.forEach { tab ->
+                                    NavigationBarItem(
+                                        selected = currentRoute == tab.route,
+                                        onClick = {
+                                            nav.navigate(tab.route) {
+                                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                    )
+                                }
+                            }
                         }
+                    },
+                ) { padding ->
+                    NavHost(
+                        navController = nav,
+                        startDestination = startRoute,
+                        modifier = Modifier.padding(padding),
+                    ) {
+                        composable("login") { LoginScreen() }
+                        composable("home") { HomeScreen(onOpenSettings = { nav.navigate("settings") }) }
+                        composable("schedule") { ScheduleScreen() }
+                        composable("homework") { HomeworkScreen() }
+                        composable("marks") { MarksScreen() }
+                        composable("messages") { MessagesScreen() }
+                        composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
                     }
                 }
-            },
-        ) { padding ->
-            NavHost(
-                navController = nav,
-                startDestination = startRoute,
-                modifier = Modifier.padding(padding),
-            ) {
-                composable("login") {
-                    LoginScreen(
-                        onLoggedIn = {
-                            nav.navigate("home") {
-                                popUpTo("login") { inclusive = true }
-                            }
-                        },
-                    )
-                }
-                composable("home") { HomeScreen(onOpenSettings = { nav.navigate("settings") }) }
-                composable("schedule") { ScheduleScreen() }
-                composable("homework") { HomeworkScreen() }
-                composable("marks") { MarksScreen() }
-                composable("messages") { MessagesScreen() }
-                composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
             }
         }
     }

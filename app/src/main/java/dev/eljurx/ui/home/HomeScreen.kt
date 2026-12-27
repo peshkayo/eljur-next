@@ -57,13 +57,13 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
     val today = EljurRepository.todayKey()
 
     // захватываем и прошедшие дни — закреплённые задания не должны пропадать
-    val (hwState, reloadHw) = loadData(today) {
+    val (hwState, reloadHw) = loadData(today, dev.eljurx.ui.LocalRevision.current) {
         repo.homework(
             EljurRepository.dateKey(EljurRepository.addDays(Date(), -14)),
             EljurRepository.dateKey(EljurRepository.addDays(Date(), 14)),
         )
     }
-    val (marksState, _) = loadData(today) {
+    val (marksState, reloadMarks) = loadData(today, dev.eljurx.ui.LocalRevision.current) {
         repo.marks(repo.currentPeriod())
     }
 
@@ -71,7 +71,10 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         TopAppBar(
             title = {
                 Column {
-                    Text(session.userTitle.ifBlank { "ЭлЖур" })
+                    Text(
+                        session.students.firstOrNull { it.id == session.studentId }?.label
+                            ?: session.userTitle.ifBlank { "ЭлЖур" },
+                    )
                     Text(
                         SimpleDateFormat("EEEE, d MMMM", Locale.forLanguageTag("ru")).format(Date()),
                         style = MaterialTheme.typography.bodySmall,
@@ -91,7 +94,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         ) {
             item { Spacer(Modifier.height(4.dp)) }
             item {
-                LoadableContent(marksState, { }) { subjects ->
+                LoadableContent(marksState, reloadMarks) { subjects ->
                     // ДЛГ-долги — приоритетный блок сразу под расписанием
                     val dlgs = subjects.flatMap { s ->
                         s.marks.filter { it.isDebt }.map { s.name to it }
@@ -114,7 +117,7 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                 LoadableContent(hwState, reloadHw) { days ->
                     HomeworkPreview(
                         days, today, session.doneHomework, session.pinnedHomework,
-                        onUnpin = { key -> scope.launch { repo.setHomeworkPinned(key, false) } },
+                        onUnpin = { key -> scope.launch { app.sessionManager.updateHomework(session.scopeId, key, false, pin = true) } },
                     )
                 }
             }
@@ -178,7 +181,7 @@ private fun HomeworkPreview(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             if (pinnedItems.isEmpty() && todayItems.isEmpty()) {
-                Text("Заданий нет")
+                Text("На сегодня заданий нет")
             } else {
             if (pinnedItems.isNotEmpty()) {
                 Text(
@@ -244,6 +247,7 @@ private fun HomeworkPreview(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                Text("На сегодня", style = MaterialTheme.typography.labelLarge)
                 todayItems.forEach { h ->
                     val isDone = done.contains(homeworkKey(today, h))
                     Column(Modifier.padding(vertical = 5.dp)) {

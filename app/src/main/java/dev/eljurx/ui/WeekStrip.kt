@@ -59,7 +59,7 @@ private val WEEK_MS = 7L * 24 * 3600 * 1000
 
 /** Даты пн–вс недели со смещением weekOffset относительно текущей. */
 fun weekDates(weekOffset: Int): List<Date> {
-    val cal = Calendar.getInstance()
+    val cal = Calendar.getInstance().apply { firstDayOfWeek = Calendar.MONDAY }
     cal.add(Calendar.DAY_OF_YEAR, weekOffset * 7)
     cal.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
     return (0..6).map {
@@ -76,6 +76,7 @@ fun weekOffsetFor(dateKey: String): Int {
     fun mondayOf(key: String): Long {
         val d = keyFmt.parse(key) ?: return 0L
         val c = Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
             time = d
             set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
             set(Calendar.HOUR_OF_DAY, 0)
@@ -301,14 +302,15 @@ fun <T> rememberWeekCache(
     weekOffset: Int,
     loader: suspend (from: String, to: String) -> List<T>,
 ): Triple<List<T>?, String?, () -> Unit> {
-    val cache = remember { mutableStateMapOf<String, List<T>>() }
+    val revision = LocalRevision.current
+    val cache = remember(revision) { mutableStateMapOf<String, List<T>>() }
     var error by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     val keys = weekKeys(weekOffset)
     val from = keys.first()
     val to = keys.last()
 
-    LaunchedEffect(weekOffset, tick) {
+    LaunchedEffect(from, tick, revision) {
         if (from in cache) error = null
         coroutineScope {
             listOf(weekOffset - 1, weekOffset, weekOffset + 1).forEach { off ->
@@ -321,6 +323,8 @@ fun <T> rememberWeekCache(
                             val r = loader(f, t)
                             cache[f] = r
                             if (off == weekOffset) error = null
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             if (off == weekOffset) {
                                 error = e.message ?: "Ошибка загрузки"

@@ -27,14 +27,31 @@ internal fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
 internal fun JsonObject.objs(key: String): List<JsonObject> =
     arr(key)?.mapNotNull { it as? JsonObject } ?: emptyList()
 
-/** result.students — объект/массив, берём первую запись */
-internal fun firstStudentRecord(result: JsonObject): JsonObject? {
-    val students = result["students"]
-    return when (students) {
-        is JsonObject -> students.values.firstOrNull() as? JsonObject
-        is JsonArray -> students.firstOrNull() as? JsonObject
-        else -> null
+data class Student(val id: String, val label: String)
+
+private fun JsonObject.studentRecords(): List<Pair<String, JsonObject>> {
+    val entries = when (val students = get("students")) {
+        is JsonObject -> students.entries.map { it.key to it.value }
+        is JsonArray -> students.mapIndexed { i, item -> "@$i" to item }
+        else -> emptyList()
     }
+    return entries.mapNotNull { (key, value) ->
+        val record = value as? JsonObject ?: return@mapNotNull null
+        (record.str("student_id") ?: record.str("id") ?: key) to record
+    }
+}
+
+fun parseStudents(rules: JsonObject): List<Student> =
+    (rules.obj("relations") ?: rules).studentRecords().map { (id, record) ->
+        val fullName = listOfNotNull(record.str("lastname"), record.str("firstname")).joinToString(" ")
+        Student(id, record.str("title") ?: record.str("name") ?: fullName.ifBlank { "Ученик $id" })
+    }
+
+private fun studentRecord(result: JsonObject, studentId: String): JsonObject? {
+    val records = result.studentRecords()
+    if (studentId.isBlank() || records.isEmpty()) return records.firstOrNull()?.second
+    return records.firstOrNull { it.first == studentId }?.second
+        ?: throw ApiException("Нет данных выбранного ученика. Обновите профиль в настройках.")
 }
 
 // ---------- models ----------
@@ -153,9 +170,9 @@ internal fun stripHtml(s: String): String =
 
 // ---------- parsers ----------
 
-fun parseProfile(result: JsonObject): Profile {
+fun parseProfile(result: JsonObject, studentId: String = ""): Profile {
     val rel = result.obj("relations")
-    val student = rel?.obj("students")?.values?.firstOrNull() as? JsonObject
+    val student = rel?.let { studentRecord(it, studentId) }
     val school = rel?.arr("schools")?.firstOrNull() as? JsonObject
     return Profile(
         userId = result.str("name") ?: result.str("id") ?: "",
@@ -169,15 +186,9 @@ fun parseProfile(result: JsonObject): Profile {
     )
 }
 
-fun parsePeriods(result: JsonObject): List<Period> {
+fun parsePeriods(result: JsonObject, studentId: String = ""): List<Period> {
     // result может быть {students:[{periods:[...]}]} или {periods:[...]}
-    val candidates = mutableListOf<JsonElement?>()
-    candidates += result["periods"]
-    candidates += firstStudentRecord(result)?.get("periods")
-    (result["students"] as? JsonArray)?.firstOrNull()
-        ?.let { (it as? JsonObject)?.get("periods") }
-        ?.let { candidates += it }
-    val arr = candidates.firstNotNullOfOrNull { it as? JsonArray } ?: return emptyList()
+    val arr = studentRecord(result, studentId)?.arr("periods") ?: result.arr("periods") ?: return emptyList()
     return arr.mapNotNull { el ->
         val o = el as? JsonObject ?: return@mapNotNull null
         Period(
@@ -189,8 +200,8 @@ fun parsePeriods(result: JsonObject): List<Period> {
     }
 }
 
-fun parseScheduleDays(result: JsonObject): List<ScheduleDay> {
-    val record = firstStudentRecord(result) ?: return emptyList()
+fun parseScheduleDays(result: JsonObject, studentId: String = ""): List<ScheduleDay> {
+    val record = studentRecord(result, studentId) ?: return emptyList()
     val days = record.obj("days") ?: return emptyList()
     return days.map { (dateKey, dayEl) ->
         val day = dayEl as? JsonObject ?: return@map ScheduleDay(dateKey, "", null, emptyList())
@@ -241,8 +252,8 @@ private fun normTime(raw: String?): String? {
     return "%02d:%s".format(m.groupValues[1].toInt(), m.groupValues[2])
 }
 
-fun parseHomeworkDays(result: JsonObject): List<HomeworkDay> {
-    val record = firstStudentRecord(result) ?: return emptyList()
+fun parseHomeworkDays(result: JsonObject, studentId: String = ""): List<HomeworkDay> {
+    val record = studentRecord(result, studentId) ?: return emptyList()
     val days = record.obj("days") ?: return emptyList()
     return days.map { (dateKey, dayEl) ->
         val day = dayEl as? JsonObject ?: return@map HomeworkDay(dateKey, "", emptyList())
@@ -341,8 +352,8 @@ private fun parseHomeworkFiles(subject: JsonObject): List<HomeworkFile> {
     }
 }
 
-fun parseMarks(result: JsonObject): List<SubjectMarks> {
-    val record = firstStudentRecord(result) ?: return emptyList()
+fun parseMarks(result: JsonObject, studentId: String = ""): List<SubjectMarks> {
+    val record = studentRecord(result, studentId) ?: return emptyList()
     val lessons = record.arr("lessons") ?: return emptyList()
     return lessons.mapNotNull { el ->
         val o = el as? JsonObject ?: return@mapNotNull null
@@ -392,8 +403,8 @@ fun parseMarks(result: JsonObject): List<SubjectMarks> {
     }
 }
 
-fun parseFinalAssessments(result: JsonObject): List<FinalAssessment> {
-    val items = result.arr("items") ?: firstStudentRecord(result)?.arr("items")
+fun parseFinalAssessments(result: JsonObject, studentId: String = ""): List<FinalAssessment> {
+    val items = studentRecord(result, studentId)?.arr("items") ?: result.arr("items")
         ?: return emptyList()
     val out = mutableListOf<FinalAssessment>()
     for (el in items) {
@@ -412,9 +423,14 @@ fun parseFinalAssessments(result: JsonObject): List<FinalAssessment> {
     return out
 }
 
+internal const val MESSAGE_PAGE_SIZE = 50
+
+internal fun hasNextPage(page: Int, size: Int, total: Int): Boolean =
+    if (total < 0) size == MESSAGE_PAGE_SIZE else page * MESSAGE_PAGE_SIZE < total && size > 0
+
 fun parseMessages(result: JsonObject): Pair<List<MessagePreview>, Int> {
     val msgs = result.arr("messages") ?: result.arr("items") ?: return emptyList<MessagePreview>() to 0
-    val total = result.num("total")?.toInt() ?: msgs.size
+    val total = result.num("total")?.toInt() ?: -1
     val list = msgs.mapNotNull { el ->
         val o = el as? JsonObject ?: return@mapNotNull null
         val from = o.obj("user_from")

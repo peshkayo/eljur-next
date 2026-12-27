@@ -79,7 +79,7 @@ fun MarksScreen() {
     var tab by remember { mutableIntStateOf(0) }
 
     // ---------- периоды ----------
-    val (periodsState, _) = loadData { repo.periods() }
+    val (periodsState, _) = loadData(dev.eljurx.ui.LocalRevision.current) { repo.periods() }
     val periods = (periodsState as? dev.eljurx.ui.Loadable.Ok)?.value ?: emptyList()
     val today = EljurRepository.todayKey()
     val currentPeriod = periods.firstOrNull {
@@ -90,8 +90,8 @@ fun MarksScreen() {
     var chosenPeriod by remember { mutableStateOf<String?>(null) }
     val selectedPeriod = periods.firstOrNull { it.name == chosenPeriod } ?: currentPeriod
 
-    val (state, reload) = loadData(selectedPeriod?.name) { repo.marks(selectedPeriod) }
-    val (finalsState, _) = loadData { repo.finalAssessments() }
+    val (state, reload) = loadData(selectedPeriod, dev.eljurx.ui.LocalRevision.current) { repo.marks(selectedPeriod) }
+    val (finalsState, reloadFinals) = loadData { repo.finalAssessments() }
 
     // предзагрузка оценок по всем периодам параллельно —
     // переключение триместров не ждёт сеть (callCached дедуплицирует)
@@ -205,7 +205,7 @@ fun MarksScreen() {
                         }
                         items(subjects) { s -> SubjectCard(s) }
                         item {
-                            LoadableContent(finalsState, { }) { finals ->
+                            LoadableContent(finalsState, reloadFinals) { finals ->
                                 if (finals.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
                                     FinalsTable(finals)

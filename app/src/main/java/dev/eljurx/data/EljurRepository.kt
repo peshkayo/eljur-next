@@ -1,8 +1,11 @@
 package dev.eljurx.data
 
-import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
@@ -21,14 +24,10 @@ class EljurRepository(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    // короткий in-memory кэш GET-ответов: повторные экраны открываются мгновенно
-    private val memCache = HashMap<String, Pair<Long, JsonObject>>()
-    private val memTtlMs = 60_000L
-    // если дисковый кэш свежее этого возраста — отдаём его сразу, без сети
-    private val diskTtlMs = 10 * 60_000L
-
-    val profile = MutableStateFlow<Profile?>(null)
-    val lastError = MutableStateFlow<String?>(null)
+    private val cache = ResponseCache(File(cacheDir, "accounts"))
+    val sessionLock = Mutex()
+    val syncLock = Mutex()
+    val revision = MutableStateFlow(0)
 
     // ---------- auth ----------
 
@@ -48,6 +47,8 @@ class EljurRepository(
                 auth = api.auth(v, login.trim(), password)
                 usedVendor = v
                 break
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
             }
@@ -62,135 +63,77 @@ class EljurRepository(
                 userTitle = session.userTitle ?: "",
             )
         )
-        refreshProfile()
     }
 
     suspend fun refreshProfile() {
         val s = sessionManager.current()
         if (!s.isLoggedIn) return
-        try {
-            val rules = callCached("getrules", s)
-            val p = parseProfile(rules)
-            profile.value = p
-            sessionManager.saveProfileJson(json.encodeToString(JsonObjectSerializer, rules))
-        } catch (e: Exception) {
-            lastError.value = e.message
-        }
+        val rules = callCached("getrules", s, refresh = true)
+        sessionManager.saveProfileJson(s.accountId, rules.toString(), parseStudents(rules))
     }
 
-    /**
-     * Принудительное обновление данных: чистит mem-кэш и файлы кэша
-     * расписания/домашек/оценок, чтобы следующий запрос пошёл в сеть.
-     * Вызывается SyncWorker'ом перед синхронизацией.
-     */
-    fun invalidateDataCache() {
-        memCache.clear()
-        File(cacheDir, "api").listFiles()
-            ?.filter {
-                it.name.startsWith("getschedule_") ||
-                    it.name.startsWith("gethomework_") ||
-                    it.name.startsWith("getmarks_")
-            }
-            ?.forEach { it.delete() }
-    }
-
-    suspend fun logout() {
-        sessionManager.clear()
-        profile.value = null
-        memCache.clear()
+    suspend fun logout() = withContext(Dispatchers.IO) {
+        val account = sessionManager.current().accountId
+        sessionLock.withLock { sessionManager.clear() }
+        cache.clear(account)
+        File(cacheDir, "snapshots/$account").takeIf { account.isNotBlank() }?.deleteRecursively()
+        Unit
     }
 
     // ---------- data ----------
 
-    suspend fun periods(): List<Period> = authed { s ->
-        parsePeriods(callCached("getperiods", s, mapOf("show_disabled" to "false")))
+    suspend fun periods(refresh: Boolean = false): List<Period> = authed { s ->
+        parsePeriods(callCached("getperiods", s, mapOf("show_disabled" to "false"), refresh), s.studentId)
     }
 
-    suspend fun currentPeriod(): Period? {
-        val ps = periods()
+    suspend fun currentPeriod(refresh: Boolean = false): Period? {
+        val ps = periods(refresh)
         val today = todayKey()
         return ps.firstOrNull {
-            val s = normDate(it.start); val e = normDate(it.end)
+            val s = dateSortKey(it.start); val e = dateSortKey(it.end)
             s != null && e != null && today >= s && today <= e
         } ?: ps.lastOrNull()
     }
 
-    /** Приводит дату из ответа API (dd.mm.yyyy / yyyy-mm-dd / yyyyMMdd) к yyyyMMdd. */
-    private fun normDate(s: String): String? {
-        val d = s.filter { it.isDigit() }
-        return when {
-            s.matches(Regex("\\d{2}\\.\\d{2}\\.\\d{4}")) ->
-                "${d.substring(4, 8)}${d.substring(2, 4)}${d.substring(0, 2)}"
-            s.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) -> d
-            d.length == 8 -> d
-            else -> null
-        }
-    }
-
-    suspend fun schedule(from: String, to: String): List<ScheduleDay> = authed { s ->
+    suspend fun schedule(from: String, to: String, refresh: Boolean = false): List<ScheduleDay> = authed { s ->
         val result = callCached(
             "getschedule", s,
-            mapOf("days" to "$from-$to", "rings" to "true"),
+            mapOf("days" to "$from-$to", "rings" to "true"), refresh,
         )
-        parseScheduleDays(result)
+        parseScheduleDays(result, s.studentId)
     }
 
-    /**
-     * Домашние задания. API группирует ДЗ по дате урока, на который они заданы;
-     * сдвигаем отображаемые даты на −1 день: ДЗ «на завтра» показываем «сегодня»
-     * (уроки делаются за день до срока). Возвращаемый диапазон дат шире
-     * запрошенного на день назад — оттуда берутся просроченные долги.
-     */
-    suspend fun homework(from: String, to: String): List<HomeworkDay> = authed { s ->
-        val result = callCached(
-            "gethomework", s,
-            mapOf("days" to "$from-${shiftDateKey(to, 1)}"),
-        )
-        parseHomeworkDays(result)
-            .map { it.copy(date = shiftDateKey(it.date, -1), title = "") }
-            .sortedBy { it.date }
+    suspend fun homework(from: String, to: String, refresh: Boolean = false): List<HomeworkDay> = authed { s ->
+        val result = callCached("gethomework", s, mapOf("days" to "$from-$to"), refresh)
+        parseHomeworkDays(result, s.studentId).sortedBy { it.date }
     }
 
-    suspend fun marks(period: Period? = null): List<SubjectMarks> = authed { s ->
+    suspend fun marks(period: Period? = null, refresh: Boolean = false): List<SubjectMarks> = authed { s ->
         val params = mutableMapOf<String, String>()
         if (period != null) params["days"] = "${period.start}-${period.end}"
-        val result = callCached("getmarks", s, params)
-        parseMarks(result)
+        val result = callCached("getmarks", s, params, refresh)
+        parseMarks(result, s.studentId)
     }
 
     /** Оценки за произвольный диапазон дат yyyyMMdd. */
     suspend fun marksRange(from: String, to: String): List<SubjectMarks> = authed { s ->
-        parseMarks(callCached("getmarks", s, mapOf("days" to "$from-$to")))
+        parseMarks(callCached("getmarks", s, mapOf("days" to "$from-$to")), s.studentId)
     }
 
     suspend fun finalAssessments(): List<FinalAssessment> = authed { s ->
-        parseFinalAssessments(callCached("getfinalassessments", s))
+        parseFinalAssessments(callCached("getfinalassessments", s), s.studentId)
     }
 
     suspend fun messages(page: Int = 1, folder: String = "inbox"): Pair<List<MessagePreview>, Int> = authed { s ->
         val result = callCached(
             "getmessages", s,
-            mapOf("folder" to folder, "page" to page.toString(), "limit" to "50"),
+            mapOf("folder" to folder, "page" to page.toString(), "limit" to MESSAGE_PAGE_SIZE.toString()),
         )
         parseMessages(result)
     }
 
     suspend fun messageInfo(id: String): Message? = authed { s ->
         parseMessageInfo(callCached("getmessageinfo", s, mapOf("id" to id)))
-    }
-
-    // ---------- done homework ----------
-
-    suspend fun setHomeworkDone(key: String, done: Boolean) {
-        val cur = sessionManager.current().doneHomework.toMutableSet()
-        if (done) cur += key else cur -= key
-        sessionManager.setDoneHomework(cur)
-    }
-
-    suspend fun setHomeworkPinned(key: String, pinned: Boolean) {
-        val cur = sessionManager.current().pinnedHomework.toMutableSet()
-        if (pinned) cur += key else cur -= key
-        sessionManager.setPinnedHomework(cur)
     }
 
     suspend fun sendMessage(usersTo: String, subject: String, text: String): Boolean = authed { s ->
@@ -218,8 +161,11 @@ class EljurRepository(
         val scheduleLessons: Set<String>, // "date|num|name"
     )
 
-    fun loadSnapshot(): Snapshot? {
-        val f = File(cacheDir, "snapshot.json")
+    private fun snapshotFile(s: Session) =
+        File(cacheDir, "snapshots/${s.accountId}/${cacheId(s.studentId)}.json")
+
+    fun loadSnapshot(session: Session): Snapshot? {
+        val f = snapshotFile(session)
         if (!f.exists()) return null
         return runCatching {
             val o = json.parseToJsonElement(f.readText()) as kotlinx.serialization.json.JsonObject
@@ -231,7 +177,7 @@ class EljurRepository(
         }.getOrNull()
     }
 
-    fun saveSnapshot(s: Snapshot) {
+    fun saveSnapshot(session: Session, s: Snapshot) {
         val obj = kotlinx.serialization.json.buildJsonObject {
             put("marks", kotlinx.serialization.json.JsonArray(s.marks.map {
                 kotlinx.serialization.json.JsonPrimitive(it)
@@ -243,7 +189,7 @@ class EljurRepository(
                 kotlinx.serialization.json.JsonPrimitive(it)
             }))
         }
-        File(cacheDir, "snapshot.json").writeText(json.encodeToString(
+        snapshotFile(session).writeAtomically(json.encodeToString(
             kotlinx.serialization.json.JsonObject.serializer(), obj))
     }
 
@@ -254,66 +200,27 @@ class EljurRepository(
 
     // ---------- helpers ----------
 
-    /**
-     * GET-запрос с дисковым кэшем: при сетевом сбое отдаёт последний
-     * успешно полученный ответ. Кэш лежит в каталоге cacheDir/api.
-     */
     private suspend fun callCached(
         method: String,
         s: Session,
         params: Map<String, String> = emptyMap(),
-    ): JsonObject {
-        val keySrc = method + "|" + params.entries.sortedBy { it.key }
-            .joinToString("&") { "${it.key}=${it.value}" }
-        val memKey = "$keySrc|${s.token.take(8)}"
-        memCache[memKey]?.let { (ts, v) ->
-            if (System.currentTimeMillis() - ts < memTtlMs) return v
+        refresh: Boolean = false,
+    ): JsonObject = cache.get(s.accountId, method, params, refresh,
+        active = { sessionManager.current().accountId == s.accountId },
+    ) {
+        val response = api.call(method, s.vendor, s.token, params)
+        if (method == "getmessageinfo" && response.obj("message") == null) {
+            throw ApiException("Не удалось загрузить сообщение")
         }
-        val file = File(File(cacheDir, "api"), "${method}_${keySrc.hashCode().toUInt()}.json")
-        // свежий кэш на диске — мгновенный ответ без обращения к серверу
-        if (file.isFile && System.currentTimeMillis() - file.lastModified() < diskTtlMs) {
-            val cached = runCatching {
-                json.parseToJsonElement(file.readText()) as? JsonObject
-            }.getOrNull()
-            if (cached != null) {
-                memCache[memKey] = System.currentTimeMillis() to cached
-                return cached
-            }
-        }
-        try {
-            val result = api.call(method, s.vendor, s.token, params)
-            memCache[memKey] = System.currentTimeMillis() to result
-            runCatching {
-                file.parentFile?.mkdirs()
-                file.writeText(json.encodeToString(JsonObjectSerializer, result))
-            }
-            return result
-        } catch (e: Exception) {
-            val cached = runCatching {
-                json.parseToJsonElement(file.readText()) as? JsonObject
-            }.getOrNull()
-            if (cached != null) return cached
-            throw e
-        }
-    }
-
-    private fun shiftDateKey(key: String, days: Int): String {
-        val d = runCatching {
-            SimpleDateFormat("yyyyMMdd", Locale.US).parse(key)
-        }.getOrNull() ?: return key
-        return dateKey(addDays(d, days))
+        response
     }
 
     private suspend fun <T> authed(block: suspend (Session) -> T): T {
         val s = sessionManager.current()
         if (!s.isLoggedIn) throw ApiException("Не выполнен вход")
-        lastError.value = null
-        return try {
-            block(s)
-        } catch (e: Exception) {
-            lastError.value = e.message
-            throw e
-        }
+        val result = block(s)
+        if (sessionManager.current().scopeId != s.scopeId) throw ApiException("Аккаунт изменился")
+        return result
     }
 
     companion object {
@@ -351,5 +258,3 @@ class EljurRepository(
         }
     }
 }
-
-private val JsonObjectSerializer = kotlinx.serialization.json.JsonObject.serializer()

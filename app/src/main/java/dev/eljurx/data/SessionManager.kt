@@ -1,6 +1,13 @@
 package dev.eljurx.data
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.Preferences
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.UUID
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -9,9 +16,40 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore by preferencesDataStore(name = "session")
+private val accountKey = stringPreferencesKey("account_id")
+private val studentKey = stringPreferencesKey("student_id")
+
+internal fun migrateHomeworkKey(key: String): String {
+    val format = DateTimeFormatter.BASIC_ISO_DATE
+    val date = runCatching { LocalDate.parse(key.substringBefore('|'), format) }.getOrNull() ?: return key
+    return date.plusDays(1).format(format) + key.substring(8)
+}
+
+private val Context.dataStore by preferencesDataStore(
+    name = "session",
+    produceMigrations = { listOf(object : DataMigration<Preferences> {
+        override suspend fun shouldMigrate(currentData: Preferences) =
+            currentData[accountKey] == null && currentData[stringPreferencesKey("token")] != null
+
+        override suspend fun migrate(currentData: Preferences): Preferences =
+            currentData.toMutablePreferences().apply {
+                this[accountKey] = UUID.randomUUID().toString()
+                // Older profiles and API files were not bound to an account.
+                remove(stringPreferencesKey("profile_json"))
+                for (name in listOf("done_homework", "pinned_homework")) {
+                    val key = stringSetPreferencesKey(name)
+                    this[key] = this[key].orEmpty().mapTo(mutableSetOf(), ::migrateHomeworkKey)
+                }
+            }
+
+        override suspend fun cleanUp() = Unit
+    }) },
+)
 
 data class Session(
+    val accountId: String = "",
+    val studentId: String = "",
+    val students: List<Student> = emptyList(),
     val token: String = "",
     val vendor: String = "",
     val login: String = "",
@@ -29,6 +67,7 @@ data class Session(
     val buttonStyle: String = "round",  // round | rect
     val styleId: String = "material",   // material | expressive
 ) {
+    val scopeId get() = "$accountId:$studentId"
     val isLoggedIn get() = token.isNotBlank() && vendor.isNotBlank()
 }
 
@@ -53,8 +92,16 @@ class SessionManager(private val context: Context) {
         val STYLE_ID = stringPreferencesKey("style_id")
     }
 
+    private fun homeworkKey(base: Preferences.Key<Set<String>>, id: String) =
+        if (id.isEmpty()) base else stringSetPreferencesKey("${base.name}:$id")
+
     val session: Flow<Session> = context.dataStore.data.map { p ->
+        val student = p[studentKey].orEmpty()
+        val rules = p[Keys.PROFILE_JSON]?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
         Session(
+            accountId = p[accountKey].orEmpty(),
+            studentId = student,
+            students = rules?.let(::parseStudents).orEmpty(),
             token = p[Keys.TOKEN] ?: "",
             vendor = p[Keys.VENDOR] ?: "",
             login = p[Keys.LOGIN] ?: "",
@@ -64,8 +111,8 @@ class SessionManager(private val context: Context) {
             notifyMarks = p[Keys.NOTIFY_MARKS]?.toBoolean() ?: true,
             notifyHomework = p[Keys.NOTIFY_HOMEWORK]?.toBoolean() ?: true,
             syncIntervalHours = p[Keys.SYNC_HOURS]?.toIntOrNull() ?: 3,
-            doneHomework = p[Keys.DONE_HOMEWORK] ?: emptySet(),
-            pinnedHomework = p[Keys.PINNED_HOMEWORK] ?: emptySet(),
+            doneHomework = p[homeworkKey(Keys.DONE_HOMEWORK, student)] ?: emptySet(),
+            pinnedHomework = p[homeworkKey(Keys.PINNED_HOMEWORK, student)] ?: emptySet(),
             themeMode = p[Keys.THEME_MODE] ?: "system",
             accentId = p[Keys.ACCENT_ID] ?: "blue",
             amoled = p[Keys.AMOLED]?.toBoolean() ?: false,
@@ -76,6 +123,8 @@ class SessionManager(private val context: Context) {
 
     suspend fun saveAuth(session: Session) {
         context.dataStore.edit { p ->
+            p.clear()
+            p[accountKey] = UUID.randomUUID().toString()
             p[Keys.TOKEN] = session.token
             p[Keys.VENDOR] = session.vendor
             p[Keys.LOGIN] = session.login
@@ -84,8 +133,30 @@ class SessionManager(private val context: Context) {
         }
     }
 
-    suspend fun saveProfileJson(json: String) {
-        context.dataStore.edit { p -> p[Keys.PROFILE_JSON] = json }
+    suspend fun saveProfileJson(account: String, json: String, students: List<Student>) {
+        context.dataStore.edit { p ->
+            if (p[accountKey] != account) return@edit
+            p[Keys.PROFILE_JSON] = json
+            // A single-student response can omit its ID. Only select explicitly for families.
+            if (students.size == 1) {
+                val id = students.single().id
+                for (key in listOf(Keys.DONE_HOMEWORK, Keys.PINNED_HOMEWORK)) {
+                    p.remove(homeworkKey(key, id))?.let { p[key] = it }
+                }
+                p.remove(studentKey)
+            } else if (students.size > 1 && students.none { it.id == p[studentKey] }) {
+                val id = students.first().id
+                // The old app always showed the first student.
+                for (key in listOf(Keys.DONE_HOMEWORK, Keys.PINNED_HOMEWORK)) {
+                    p.remove(key)?.let { p[homeworkKey(key, id)] = it }
+                }
+                p[studentKey] = id
+            }
+        }
+    }
+
+    suspend fun selectStudent(account: String, id: String) {
+        context.dataStore.edit { if (it[accountKey] == account) it[studentKey] = id }
     }
 
     suspend fun setNotifyMarks(value: Boolean) {
@@ -100,12 +171,14 @@ class SessionManager(private val context: Context) {
         context.dataStore.edit { p -> p[Keys.SYNC_HOURS] = hours.toString() }
     }
 
-    suspend fun setDoneHomework(keys: Set<String>) {
-        context.dataStore.edit { p -> p[Keys.DONE_HOMEWORK] = keys }
-    }
-
-    suspend fun setPinnedHomework(keys: Set<String>) {
-        context.dataStore.edit { p -> p[Keys.PINNED_HOMEWORK] = keys }
+    suspend fun updateHomework(scope: String, key: String, enabled: Boolean, pin: Boolean) {
+        context.dataStore.edit { p ->
+            val student = p[studentKey].orEmpty()
+            if ("${p[accountKey]}:$student" != scope) return@edit
+            val pref = homeworkKey(if (pin) Keys.PINNED_HOMEWORK else Keys.DONE_HOMEWORK, student)
+            val keys = p[pref].orEmpty()
+            p[pref] = if (enabled) keys + key else keys - key
+        }
     }
 
     suspend fun setThemeMode(mode: String) {

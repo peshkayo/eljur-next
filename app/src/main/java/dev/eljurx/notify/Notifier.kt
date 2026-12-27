@@ -44,6 +44,6 @@ object Notifier {
             .setContentIntent(pi)
             .build()
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.notify(id, n)
+        if (nm.areNotificationsEnabled()) nm.notify(id, n)
     }
 }

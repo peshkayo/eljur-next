@@ -7,100 +7,56 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
+import dev.eljurx.EljurApp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/**
- * Скачивание вложений ДЗ во внутреннюю папку приложения.
- * Индекс url -> имя файла хранится в index.json рядом с файлами,
- * чтобы повторно не скачивать одно и то же.
- */
 object FileDownloads {
+    private fun root(context: Context) =
+        File(requireNotNull(context.getExternalFilesDir(null)) { "Хранилище недоступно" }, "eljur")
 
-    private val json = Json { ignoreUnknownKeys = true }
-
-    private fun dir(context: Context): File =
-        File(context.getExternalFilesDir(null), "eljur").apply { mkdirs() }
-
-    private fun indexFile(context: Context): File = File(dir(context), "index.json")
-
-    private fun loadIndex(context: Context): MutableMap<String, String> {
-        val f = indexFile(context)
-        if (!f.exists()) return mutableMapOf()
-        return runCatching {
-            val o = json.parseToJsonElement(f.readText()).jsonObject
-            o.mapValues { it.value.jsonPrimitive.content }.toMutableMap()
-        }.getOrDefault(mutableMapOf())
-    }
-
-    private fun saveIndex(context: Context, index: Map<String, String>) {
-        runCatching {
-            val obj = buildJsonObject {
-                index.forEach { (k, v) -> put(k, v) }
-            }
-            indexFile(context).writeText(json.encodeToString(JsonObject.serializer(), obj))
+    fun clear(context: Context, account: String) {
+        if (account.isNotBlank() && context.getExternalFilesDir(null) != null) {
+            File(root(context), account).deleteRecursively()
         }
     }
 
-    /** Уже скачанный файл по ссылке (или null). */
-    fun find(context: Context, url: String): File? {
-        val name = loadIndex(context)[url] ?: return null
-        val f = File(dir(context), name)
-        return if (f.isFile) f else null
-    }
-
-    /** Скачивает файл; если уже скачан — возвращает существующий. */
-    suspend fun download(context: Context, url: String, name: String): File =
+    suspend fun download(context: Context, scope: String, url: String, name: String): File =
         withContext(Dispatchers.IO) {
-            find(context, url)?.let { return@withContext it }
+            val app = context.applicationContext as EljurApp
+            val session = app.sessionManager.current()
+            check(session.isLoggedIn && session.scopeId == scope) { "Аккаунт изменился" }
+            val safeName = name.substringAfterLast('/').substringAfterLast('\\')
+                .trim().trim('.').ifBlank { "file" }
+            val directory = File(root(context), "${session.accountId}/${cacheId(scope)}/${cacheId(url)}")
+            val file = File(directory, safeName)
+            if (file.isFile) return@withContext file
 
-            val tmp = File(dir(context), ".download_tmp")
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                instanceFollowRedirects = true
-            }
+            val tmp = File.createTempFile("attachment", ".tmp", root(context).apply { mkdirs() })
             try {
-                conn.inputStream.use { input ->
-                    tmp.outputStream().use { output -> input.copyTo(output) }
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
                 }
+                try {
+                    conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                } finally {
+                    conn.disconnect()
+                }
+                currentCoroutineContext().ensureActive()
+                app.repository.sessionLock.withLock {
+                    check(app.sessionManager.current().scopeId == scope) { "Аккаунт изменился" }
+                    directory.mkdirs()
+                    check(file.isFile || tmp.renameTo(file)) { "Не удалось сохранить файл" }
+                }
+                file
             } finally {
-                conn.disconnect()
-            }
-
-            val safeName = name.ifBlank {
-                url.substringAfterLast('/').ifBlank { "file" }
-            }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-
-            var target = File(dir(context), safeName)
-            var i = 1
-            while (target.exists()) {
-                val base = safeName.substringBeforeLast('.')
-                val ext = safeName.substringAfterLast('.', "")
-                target = if (ext.isNotEmpty() && ext != safeName) {
-                    File(dir(context), "$base ($i).$ext")
-                } else {
-                    File(dir(context), "$safeName ($i)")
-                }
-                i++
-            }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
                 tmp.delete()
             }
-
-            val index = loadIndex(context)
-            index[url] = target.name
-            saveIndex(context, index)
-            target
         }
 
     /** Открывает скачанный файл системным приложением (PDF, картинки и т.д.). */

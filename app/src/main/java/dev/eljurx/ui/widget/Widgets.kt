@@ -24,7 +24,7 @@ private val SCHEDULE_IDS = intArrayOf(
 )
 private val HOMEWORK_IDS = intArrayOf(R.id.hw1, R.id.hw2, R.id.hw3, R.id.hw4)
 
-private val dateFmt = SimpleDateFormat("d MMMM, EEEE", Locale.forLanguageTag("ru"))
+private val dateFmt get() = SimpleDateFormat("d MMMM, EEEE", Locale.forLanguageTag("ru"))
 
 /** Обновляет все виджеты немедленно (после синхронизации). */
 object WidgetRefresher {
@@ -59,6 +59,8 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                val app = context.applicationContext as EljurApp
+                val scope = app.sessionManager.current().scopeId
                 val views = RemoteViews(context.packageName, layoutId())
                 bind(context, views)
                 // тап по виджету открывает приложение
@@ -70,6 +72,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
                         )
                         views.setOnClickPendingIntent(R.id.widget_root, pi)
                     }
+                if (app.sessionManager.current().scopeId != scope) return@launch
                 appWidgetIds.forEach { appWidgetManager.updateAppWidget(it, views) }
             } finally {
                 pendingResult.finish()
@@ -127,7 +130,7 @@ class ScheduleWidgetProvider : BaseWidgetProvider() {
     }
 }
 
-/** Виджет «Домашка»: задания на сегодня (с учётом сдвига дат −1 день). */
+/** Виджет «Домашка»: задания на сегодня. */
 class HomeworkWidgetProvider : BaseWidgetProvider() {
     override fun layoutId() = R.layout.widget_homework
 
@@ -147,7 +150,8 @@ class HomeworkWidgetProvider : BaseWidgetProvider() {
                 .firstOrNull { it.date == today }
                 ?.items.orEmpty()
         } catch (e: Exception) {
-            emptyList()
+            showEmpty(views, "Нет данных (офлайн)")
+            return
         }
 
         if (items.isEmpty()) {

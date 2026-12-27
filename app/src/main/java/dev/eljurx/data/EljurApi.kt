@@ -88,6 +88,7 @@ class EljurApi {
         val req = Request.Builder().url(url).get().build()
         http.newCall(req).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
+            if (resp.code in 500..599) throw java.io.IOException("HTTP ${resp.code} при запросе $method")
             if (!resp.isSuccessful) throw ApiException("HTTP ${resp.code} при запросе $method")
             val env = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
                 ?: throw ApiException("Некорректный ответ API ($method)")

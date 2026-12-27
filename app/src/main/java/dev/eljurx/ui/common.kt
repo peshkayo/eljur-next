@@ -45,6 +45,8 @@ import dev.eljurx.data.MarkItem
 import dev.eljurx.data.SubjectMarks
 import kotlinx.coroutines.CancellationException
 
+val LocalRevision = androidx.compose.runtime.compositionLocalOf { 0 }
+
 sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>
     data class Ok<T>(val value: T) : Loadable<T>
@@ -58,6 +60,7 @@ sealed interface Loadable<out T> {
 fun <T> loadData(vararg keys: Any?, loader: suspend () -> T): Pair<Loadable<T>, () -> Unit> {
     var tick by remember { mutableIntStateOf(0) }
     val state by produceState<Loadable<T>>(Loadable.Loading, *keys, tick) {
+        value = Loadable.Loading
         value = try {
             Loadable.Ok(loader())
         } catch (e: CancellationException) {

@@ -40,8 +40,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
-import dev.eljurx.data.Message
+import dev.eljurx.ui.Loadable
 import dev.eljurx.data.MessagePreview
+import dev.eljurx.data.hasNextPage
 import dev.eljurx.ui.LoadableContent
 import dev.eljurx.ui.linkify
 import dev.eljurx.ui.loadData
@@ -54,16 +55,27 @@ fun MessagesScreen() {
     val repo = app.repository
     val scope = rememberCoroutineScope()
 
-    val (state, reload) = loadData { repo.messages(page = 1) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(1) }
+    val (state, reload) = androidx.compose.runtime.key(page) { loadData { repo.messages(page) } }
     var openMessage by remember { mutableStateOf<MessagePreview?>(null) }
-    var detail by remember { mutableStateOf<Message?>(null) }
-    var detailLoading by remember { mutableStateOf(false) }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Сообщения") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
+            val result = (state as? Loadable.Ok)?.value
+            val more = result != null && hasNextPage(page, result.first.size, result.second)
+            if (page > 1 || more) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { page-- }, enabled = page > 1) { Text("Назад") }
+                    Text("Страница $page")
+                    TextButton(onClick = { page++ }, enabled = more) {
+                        Text("Далее")
+                    }
+                }
+            }
             LoadableContent(state, reload) { (list, _) ->
                 if (list.isEmpty()) {
                     Column(
@@ -78,15 +90,7 @@ fun MessagesScreen() {
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(list) { m ->
-                            MessageCard(m, onClick = {
-                                openMessage = m
-                                detail = null
-                                detailLoading = true
-                                scope.launch {
-                                    detail = repo.messageInfo(m.id)
-                                    detailLoading = false
-                                }
-                            })
+                            MessageCard(m, onClick = { openMessage = m })
                         }
                         item { Spacer(Modifier.height(16.dp)) }
                     }
@@ -96,11 +100,15 @@ fun MessagesScreen() {
     }
 
     openMessage?.let { preview ->
+        val (detailState, retryDetail) = loadData(preview.id) {
+            repo.messageInfo(preview.id) ?: error("Не удалось загрузить сообщение")
+        }
+        val detail = (detailState as? Loadable.Ok)?.value
         var replyText by remember { mutableStateOf("") }
         var sending by remember { mutableStateOf(false) }
         var sendError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { openMessage = null; detail = null },
+            onDismissRequest = { if (!sending) openMessage = null },
             title = { Text(preview.subject) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -112,14 +120,18 @@ fun MessagesScreen() {
                     )
                     Spacer(Modifier.height(10.dp))
                     when {
-                        detailLoading -> Text(
+                        detailState is Loadable.Loading -> Text(
                             "Загрузка…",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         detail != null -> SelectionContainer {
-                            Text(linkify(detail!!.text))
+                            Text(linkify(detail.text))
                         }
-                        else -> Text(linkify(preview.shortText))
+                        else -> {
+                            Text(linkify(preview.shortText))
+                            Text("Не удалось загрузить сообщение", color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = retryDetail) { Text("Повторить") }
+                        }
                     }
                     detail?.files?.takeIf { it.isNotEmpty() }?.let { files ->
                         Spacer(Modifier.height(10.dp))
@@ -158,7 +170,6 @@ fun MessagesScreen() {
                                 .onSuccess {
                                     replyText = ""
                                     openMessage = null
-                                    detail = null
                                 }
                             sending = false
                         }
@@ -166,7 +177,7 @@ fun MessagesScreen() {
                 ) { Text(if (sending) "Отправка…" else "Отправить") }
             },
             dismissButton = {
-                TextButton(onClick = { openMessage = null; detail = null }) { Text("Закрыть") }
+                TextButton(enabled = !sending, onClick = { openMessage = null }) { Text("Закрыть") }
             },
         )
     }

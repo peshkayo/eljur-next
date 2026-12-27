@@ -76,8 +76,11 @@ fun HomeworkScreen() {
     val keys = weekKeys(weekOffset)
 
     // кэш по неделям: соседние недели предзагружаются — свайп бесшовный
-    val (days, weekError, reloadWeek) = rememberWeekCache(weekOffset) { f, t ->
-        repo.homework(f, t)
+    var planning by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val (days, weekError, reloadWeek) = androidx.compose.runtime.key(planning) {
+        rememberWeekCache(weekOffset) { f, t ->
+            repo.homework(dueDate(f, planning), dueDate(t, planning))
+        }
     }
     var fileDialog by remember { mutableStateOf<HomeworkFile?>(null) }
 
@@ -102,6 +105,10 @@ fun HomeworkScreen() {
         TopAppBar(title = { Text("Домашние задания") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Планировать за день до сдачи", Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = planning, onCheckedChange = { planning = it })
+            }
             WeekStrip(
                 weekOffset = weekOffset,
                 selectedKey = selectedKey,
@@ -131,7 +138,7 @@ fun HomeworkScreen() {
                 val pinned = session.pinnedHomework
                 DayPager(selectedKey, onSelectDay = ::selectDay) { sel ->
                     val day = days.firstOrNull {
-                        EljurRepository.dateSortKey(it.date) == sel
+                        EljurRepository.dateSortKey(it.date) == dueDate(sel, planning)
                     }
                     LazyColumn(
                         Modifier.fillMaxSize(),
@@ -148,9 +155,9 @@ fun HomeworkScreen() {
                         } else {
                             item {
                                 HomeworkCard(day, done, pinned, onFileClick = { fileDialog = it }, onToggle = { key, checked ->
-                                    scope.launch { repo.setHomeworkDone(key, checked) }
+                                    scope.launch { app.sessionManager.updateHomework(session.scopeId, key, checked, pin = false) }
                                 }, onTogglePin = { key, pin ->
-                                    scope.launch { repo.setHomeworkPinned(key, pin) }
+                                    scope.launch { app.sessionManager.updateHomework(session.scopeId, key, pin, pin = true) }
                                 })
                             }
                         }
@@ -162,7 +169,7 @@ fun HomeworkScreen() {
     }
 
     fileDialog?.let { f ->
-        HomeworkFileDialog(f, onDismiss = { fileDialog = null })
+        HomeworkFileDialog(f, session.scopeId, onDismiss = { fileDialog = null })
     }
 }
 
@@ -179,7 +186,7 @@ private fun HomeworkCard(
         Column(Modifier.padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    day.title.ifBlank { EljurRepository.fmtDate(day.date) },
+                    "Сдать ${EljurRepository.fmtDate(day.date)}",
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -280,7 +287,7 @@ private fun FileRow(f: HomeworkFile, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HomeworkFileDialog(f: HomeworkFile, onDismiss: () -> Unit) {
+private fun HomeworkFileDialog(f: HomeworkFile, accountScope: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -292,16 +299,14 @@ private fun HomeworkFileDialog(f: HomeworkFile, onDismiss: () -> Unit) {
         scope.launch {
             busy = true
             try {
-                if (FileDownloads.find(context, f.url) != null && !openAfter) {
-                    toast("Файл уже скачан")
-                } else {
-                    val file = FileDownloads.download(context, f.url, f.name)
-                    toast(if (openAfter) "Открываю ${file.name}" else "Сохранено: ${file.name}")
-                    if (openAfter) {
-                        runCatching { FileDownloads.open(context, file) }
-                            .onFailure { toast("Не удалось открыть файл") }
-                    }
+                val file = FileDownloads.download(context, accountScope, f.url, f.name)
+                toast(if (openAfter) "Открываю ${file.name}" else "Сохранено: ${file.name}")
+                if (openAfter) {
+                    runCatching { FileDownloads.open(context, file) }
+                        .onFailure { toast("Не удалось открыть файл") }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 toast("Ошибка загрузки: ${e.message ?: "нет сети"}")
             } finally {
@@ -385,4 +390,11 @@ private fun openUrl(context: android.content.Context, url: String) {
             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
         )
     }
+}
+
+
+internal fun dueDate(key: String, planning: Boolean): String {
+    if (!planning) return key
+    val format = java.time.format.DateTimeFormatter.BASIC_ISO_DATE
+    return java.time.LocalDate.parse(key, format).plusDays(1).format(format)
 }

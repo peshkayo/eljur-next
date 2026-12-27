@@ -14,9 +14,10 @@ android {
     namespace = "dev.eljurx"
     compileSdk = 37
 
+    val releaseStore = localProps.getProperty("ELJURX_STORE_FILE")?.takeIf { it.isNotBlank() }
     signingConfigs {
-        create("release") {
-            storeFile = file(localProps.getProperty("ELJURX_STORE_FILE"))
+        if (releaseStore != null) create("release") {
+            storeFile = file(releaseStore)
             storePassword = localProps.getProperty("ELJURX_STORE_PASSWORD")
             keyAlias = localProps.getProperty("ELJURX_KEY_ALIAS")
             keyPassword = localProps.getProperty("ELJURX_STORE_PASSWORD")
@@ -27,14 +28,14 @@ android {
         applicationId = "dev.eljurx"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.3.6"
+        versionCode = 10
+        versionName = "0.3.7"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
         }
         debug {
             applicationIdSuffix = ".debug"

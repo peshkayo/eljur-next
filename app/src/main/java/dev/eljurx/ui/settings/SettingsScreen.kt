@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +49,9 @@ import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
 import dev.eljurx.data.Profile
 import dev.eljurx.notify.SyncWorker
+import dev.eljurx.data.parseProfile
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import dev.eljurx.ui.Loadable
 import dev.eljurx.ui.loadData
 import kotlinx.coroutines.launch
@@ -55,7 +64,12 @@ fun SettingsScreen(onBack: () -> Unit) {
     val repo = app.repository
     val scope = rememberCoroutineScope()
     val btnShape = dev.eljurx.ui.theme.appButtonShape(session.buttonStyle)
-    val (profileState, reloadProfile) = loadData { repo.profile.value ?: repo.refreshProfile().let { repo.profile.value } }
+    val (profileState, _) = loadData(session.profileJson, session.studentId) {
+        if (session.profileJson.isEmpty()) null
+        else parseProfile(Json.parseToJsonElement(session.profileJson).jsonObject, session.studentId)
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    var syncRequest by remember { mutableStateOf<java.util.UUID?>(null) }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -78,7 +92,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Аккаунт", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    val p = repo.profile.collectAsState().value
+                    val p = (profileState as? Loadable.Ok)?.value
                     if (p != null) {
                         ProfileRows(p)
                     } else {
@@ -89,7 +103,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { scope.launch { repo.refreshProfile() } }, shape = btnShape) {
+                    if (session.students.size > 1) {
+                        Text("Ученик", style = MaterialTheme.typography.labelLarge)
+                        session.students.forEach { student ->
+                            OutlinedButton(
+                                enabled = student.id != session.studentId,
+                                onClick = { scope.launch {
+                                    app.sessionManager.selectStudent(session.accountId, student.id)
+                                } },
+                                shape = btnShape,
+                            ) { Text(if (student.id == session.studentId) "✓ ${student.label}" else student.label) }
+                        }
+                    }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    OutlinedButton(onClick = { scope.launch {
+                        error = null
+                        runCatching { repo.refreshProfile() }.onFailure { error = it.message ?: "Ошибка профиля" }
+                    } }, shape = btnShape) {
                         Text("Обновить профиль")
                     }
                 }
@@ -102,7 +132,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text("Стиль", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("material" to "Material", "expressive" to "Экспрессивный")
                             .forEach { (style, label) ->
                                 val selected = session.styleId == style
@@ -118,7 +148,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text("Тема", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("system" to "Системная", "light" to "Светлая", "dark" to "Тёмная")
                             .forEach { (mode, label) ->
                                 val selected = session.themeMode == mode
@@ -134,7 +164,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text("Акцентный цвет", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         // «От обоев» — Material You dynamic color (Android 12+)
                         run {
                             val selected = session.accentId == "dynamic"
@@ -198,7 +228,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text("Кнопки", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("round" to "Скруглённые", "rect" to "Обычные")
                             .forEach { (style, label) ->
                                 val selected = session.buttonStyle == style
@@ -228,18 +258,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                         session.notifyMarks,
                     ) { v -> scope.launch {
                         app.sessionManager.setNotifyMarks(v)
-                        reschedule(app, v, session.notifyHomework, session.syncIntervalHours)
                     } }
                     ToggleRow(
                         "Новые домашние задания",
                         session.notifyHomework,
                     ) { v -> scope.launch {
                         app.sessionManager.setNotifyHomework(v)
-                        reschedule(app, session.notifyMarks, v, session.syncIntervalHours)
                     } }
                     Spacer(Modifier.height(8.dp))
                     Text("Частота проверки", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1, 3, 6, 12).forEach { h ->
                             val selected = session.syncIntervalHours == h
                             if (selected) {
@@ -247,33 +275,44 @@ fun SettingsScreen(onBack: () -> Unit) {
                             } else {
                                 OutlinedButton(onClick = {
                                     scope.launch { app.sessionManager.setSyncIntervalHours(h) }
-                                    SyncWorker.schedule(app, h)
                                 }, shape = btnShape) { Text("${h} ч") }
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        SyncWorker.schedule(app, session.syncIntervalHours)
-                    }, shape = btnShape) { Text("Применить расписание синхронизации") }
+
                 }
             }
 
             // действия
             Button(
                 onClick = {
-                    SyncWorker.schedule(app, session.syncIntervalHours)
-                    SyncWorker.syncNow(app)
+                    syncRequest = SyncWorker.syncNow(app)
                 },
                 shape = btnShape,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Синхронизировать сейчас") }
+            syncRequest?.let { request ->
+                val info by remember(request) {
+                    WorkManager.getInstance(app).getWorkInfoByIdFlow(request)
+                }.collectAsState(initial = null)
+                Text(
+                    when (info?.state) {
+                        WorkInfo.State.SUCCEEDED -> "Данные обновлены"
+                        WorkInfo.State.FAILED -> "Не удалось обновить данные"
+                        WorkInfo.State.CANCELLED -> "Синхронизация отменена"
+                        WorkInfo.State.ENQUEUED -> if ((info?.runAttemptCount ?: 0) > 0) {
+                            "Не удалось обновить данные. Повторим позже"
+                        } else "Ожидаем запуска…"
+                        else -> "Обновляем данные…"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
 
             OutlinedButton(
                 onClick = {
                     scope.launch {
-                        repo.logout()
-                        onBack()
+                        app.logout()
                     }
                 },
                 shape = btnShape,
@@ -307,9 +346,4 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         Text(label, style = MaterialTheme.typography.bodyLarge)
         Switch(checked = checked, onCheckedChange = onChange)
     }
-}
-
-private fun reschedule(app: EljurApp, marks: Boolean, hw: Boolean, hours: Int) {
-    // настройки применятся при следующем запуске воркера; принудительно перепланируем
-    SyncWorker.schedule(app, hours)
 }

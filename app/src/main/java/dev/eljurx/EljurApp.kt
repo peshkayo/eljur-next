@@ -1,9 +1,14 @@
 package dev.eljurx
 
 import android.app.Application
-import android.app.NotificationChannel
+import dev.eljurx.data.FileDownloads
+import dev.eljurx.ui.widget.WidgetRefresher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.app.NotificationManager
-import android.os.Build
 import dev.eljurx.data.EljurApi
 import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.SessionManager
@@ -25,5 +30,19 @@ class EljurApp : Application() {
         api = EljurApi()
         repository = EljurRepository(api, sessionManager, cacheDir)
         Notifier.ensureChannel(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            // Discard the old shared cache. Preserve explicitly downloaded files.
+            File(cacheDir, "api").deleteRecursively()
+            File(cacheDir, "snapshot.json").delete()
+            getExternalFilesDir(null)?.let { File(it, "eljur/index.json").delete() }
+        }
+    }
+
+    suspend fun logout() = withContext(NonCancellable + Dispatchers.IO) {
+        val account = sessionManager.current().accountId
+        repository.logout()
+        getSystemService(NotificationManager::class.java).cancelAll()
+        WidgetRefresher.refresh(this@EljurApp)
+        FileDownloads.clear(this@EljurApp, account)
     }
 }
