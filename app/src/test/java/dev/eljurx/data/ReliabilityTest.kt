@@ -1,6 +1,7 @@
 package dev.eljurx.data
 
 import dev.eljurx.data.EljurRepository.Snapshot
+import dev.eljurx.data.EljurRepository.Changes
 import dev.eljurx.notify.notificationChanges
 import dev.eljurx.ui.homework.dueDate
 import kotlinx.coroutines.async
@@ -101,9 +102,9 @@ class ReliabilityTest {
         val empty = Snapshot(emptySet(), emptySet(), emptySet())
         val next = Snapshot(setOf("5"), setOf("hw"), setOf("math"))
         val muted = Session(notifyMarks = false, notifyHomework = false)
-        assertEquals(empty, notificationChanges(muted, empty, next))
-        assertEquals(empty, notificationChanges(Session(), next, next))
-        assertEquals(next.copy(marks = emptySet()), notificationChanges(Session(notifyMarks = false), empty, next))
+        assertEquals(Changes(), notificationChanges(muted, empty, next))
+        assertEquals(Changes(), notificationChanges(Session(), next, next))
+        assertEquals(Changes(homework = setOf("hw")), notificationChanges(Session(notifyMarks = false), empty, next))
     }
 
     @Test fun ambiguousFamilyResponseDoesNotShowAnotherChild() {

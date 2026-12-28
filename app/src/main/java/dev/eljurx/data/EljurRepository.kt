@@ -21,7 +21,7 @@ class EljurRepository(
     private val api: EljurApi,
     private val sessionManager: SessionManager,
     private val cacheDir: File,
-    storage: File,
+    private val storage: File,
     connected: () -> Boolean,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -78,7 +78,10 @@ class EljurRepository(
         val account = sessionManager.current().accountId
         sessionLock.withLock { sessionManager.clear() }
         cache.clear(account)
-        File(cacheDir, "snapshots/$account").takeIf { account.isNotBlank() }?.deleteRecursively()
+        if (account.isNotBlank()) {
+            File(cacheDir, "snapshots/$account").deleteRecursively()
+            File(storage, "snapshots/$account").deleteRecursively()
+        }
         Unit
     }
 
@@ -158,55 +161,38 @@ class EljurRepository(
 
     // ---------- snapshot for notifications ----------
 
-    data class Snapshot(
-        val marks: Set<String>,      // "subject|date|value"
-        val homework: Set<String>,   // "date|subject|text"
-        val scheduleLessons: Set<String>, // "date|num|name"
-        val messages: Set<String>? = null, // null до первой проверки входящих
+    data class Changes(
+        val marks: Set<String> = emptySet(),
+        val homework: Set<String> = emptySet(),
+        val scheduleLessons: Set<String> = emptySet(),
+        val messages: Set<String>? = null,
     )
 
-    private fun snapshotFile(s: Session) =
-        File(cacheDir, "snapshots/${s.accountId}/${cacheId(s.studentId)}.json")
+    data class Snapshot(
+        val marks: Set<String>,      // subject|date[#occurrence]|value
+        val homework: Set<String>,   // date|subject|text
+        val scheduleLessons: Set<String>, // date|num|details
+        val messages: Set<String>? = null, // null до первой проверки входящих
+        val scheduleFrom: String? = null, // null у снапшота предыдущей версии
+        val scheduleTo: String? = null,
+        val pending: Changes = Changes(),
+    )
+
+    // Отложенные уведомления не должны исчезать при очистке системного кэша.
+    private fun snapshotFile(s: Session, root: File = storage) =
+        File(root, "snapshots/${s.accountId}/${cacheId(s.studentId)}.json")
 
     fun loadSnapshot(session: Session): Snapshot? {
-        val f = snapshotFile(session)
+        val current = snapshotFile(session)
+        val f = if (current.exists()) current else snapshotFile(session, cacheDir)
         if (!f.exists()) return null
-        return runCatching {
-            val o = json.parseToJsonElement(f.readText()) as kotlinx.serialization.json.JsonObject
-            Snapshot(
-                marks = o.strSet("marks"),
-                homework = o.strSet("homework"),
-                scheduleLessons = o.strSet("schedule"),
-                messages = o["messages"]?.let { o.strSet("messages") },
-            )
-        }.getOrNull()
+        return runCatching { decodeSnapshot(json.parseToJsonElement(f.readText()) as JsonObject) }.getOrNull()
     }
 
     fun saveSnapshot(session: Session, s: Snapshot) {
-        val obj = kotlinx.serialization.json.buildJsonObject {
-            put("marks", kotlinx.serialization.json.JsonArray(s.marks.map {
-                kotlinx.serialization.json.JsonPrimitive(it)
-            }))
-            put("homework", kotlinx.serialization.json.JsonArray(s.homework.map {
-                kotlinx.serialization.json.JsonPrimitive(it)
-            }))
-            put("schedule", kotlinx.serialization.json.JsonArray(s.scheduleLessons.map {
-                kotlinx.serialization.json.JsonPrimitive(it)
-            }))
-            s.messages?.let { ids ->
-                put("messages", kotlinx.serialization.json.JsonArray(ids.map {
-                    kotlinx.serialization.json.JsonPrimitive(it)
-                }))
-            }
-        }
-        snapshotFile(session).writeAtomically(json.encodeToString(
-            kotlinx.serialization.json.JsonObject.serializer(), obj))
+        snapshotFile(session).writeAtomically(encodeSnapshot(s).toString())
+        snapshotFile(session, cacheDir).delete()
     }
-
-    private fun kotlinx.serialization.json.JsonObject.strSet(key: String): Set<String> =
-        (this[key] as? kotlinx.serialization.json.JsonArray)
-            ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-            ?.toSet() ?: emptySet()
 
     // ---------- helpers ----------
 

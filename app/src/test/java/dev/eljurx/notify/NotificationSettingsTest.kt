@@ -1,6 +1,7 @@
 package dev.eljurx.notify
 
 import dev.eljurx.data.EljurRepository.Snapshot
+import dev.eljurx.data.EljurRepository.Changes
 import dev.eljurx.data.QuietHours
 import dev.eljurx.data.Session
 import java.time.LocalTime
@@ -33,12 +34,12 @@ class NotificationSettingsTest {
 
     @Test
     fun scheduleAndMessagesHaveIndependentSettingsAndInboxNeedsABaseline() {
-        val before = Snapshot(emptySet(), emptySet(), emptySet())
-        val next = Snapshot(setOf("5"), setOf("hw"), setOf("math"), setOf("old", "new"))
+        val before = Snapshot(emptySet(), emptySet(), emptySet(), scheduleFrom = "20261228", scheduleTo = "20270104")
+        val next = before.copy(marks = setOf("5"), homework = setOf("hw"), scheduleLessons = setOf("20261228|1|Математика"), messages = setOf("old", "new"))
         val session = Session(
             notifyMarks = false, notifyHomework = false, notifySchedule = true, notifyMessages = true,
         )
-        assertEquals(Snapshot(emptySet(), emptySet(), setOf("math")), notificationChanges(session, before, next))
+        assertEquals(Changes(scheduleLessons = setOf("28.12.2026, урок 1: Добавлен: Математика")), notificationChanges(session, before, next))
         assertEquals(
             setOf("new"),
             notificationChanges(session, before.copy(messages = setOf("old")), next).messages,
