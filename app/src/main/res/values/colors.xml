@@ -3,6 +3,11 @@
     <color name="ic_launcher_background_start">#5B8CFF</color>
     <color name="ic_launcher_background_end">#2B4BD8</color>
 
+    <color name="launcher_book_bg">#073AC9</color>
+    <color name="launcher_x_bg">#3212D9</color>
+    <color name="launcher_calendar_bg">#B8DEFA</color>
+    <color name="launcher_notebook_bg">#101B46</color>
+
     <!-- виджеты -->
     <color name="widget_bg">#F0F2F9</color>
     <color name="widget_bg_stroke">#DDE1EE</color>

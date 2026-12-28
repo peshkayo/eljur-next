@@ -235,6 +235,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    LauncherIconPicker()
+                    Spacer(Modifier.height(12.dp))
                     Text("Кнопки", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
