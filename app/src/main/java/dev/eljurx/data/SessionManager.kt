@@ -71,7 +71,7 @@ data class Session(
     val accentId: String = "blue",      // id из Accents или "dynamic"
     val amoled: Boolean = false,        // чисто чёрный тёмный фон
     val buttonStyle: String = "round",  // round | rect
-    val styleId: String = "material",   // material | expressive
+    val styleId: String = "material",   // AppStyle id (unknown values fall back to Material You)
 ) {
     val scopeId get() = "$accountId:$studentId"
     val isLoggedIn get() = token.isNotBlank() && vendor.isNotBlank()

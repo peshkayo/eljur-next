@@ -1,5 +1,6 @@
 package dev.eljurx.ui
 
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,6 +132,7 @@ fun SubjectMarks.displayAverage(): String {
 fun MarkDebtsCard(dlgs: List<Pair<String, MarkItem>>) {
     Card(
         Modifier.fillMaxWidth(),
+        border = appCardBorder(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
         ),

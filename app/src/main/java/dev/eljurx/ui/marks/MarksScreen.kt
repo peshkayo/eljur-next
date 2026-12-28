@@ -1,5 +1,8 @@
 package dev.eljurx.ui.marks
 
+import dev.eljurx.ui.theme.appScaffoldColor
+import dev.eljurx.ui.theme.appTopBarColors
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -130,8 +133,8 @@ fun MarksScreen() {
         weekOffset = weekOffsetFor(key)
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Оценки") })
+    Scaffold(containerColor = appScaffoldColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
+        TopAppBar(colors = appTopBarColors(), title = { Text("Оценки") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             SingleChoiceSegmentedButtonRow(
@@ -262,6 +265,7 @@ private fun MarksDayList(subjects: List<SubjectMarks>, sel: String) {
 private fun DaySubjectMarksCard(subject: String, marks: List<MarkItem>) {
     Card(
         Modifier.fillMaxWidth(),
+        border = appCardBorder(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(14.dp)) {
@@ -333,6 +337,7 @@ private fun SubjectCard(s: SubjectMarks) {
     var expanded by remember { mutableStateOf(false) }
     Card(
         Modifier.fillMaxWidth().clickable { expanded = !expanded },
+        border = appCardBorder(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(14.dp).animateContentSize()) {
@@ -392,6 +397,7 @@ private fun FinalsTable(finals: List<FinalAssessment>) {
 
     Card(
         Modifier.fillMaxWidth(),
+        border = appCardBorder(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {

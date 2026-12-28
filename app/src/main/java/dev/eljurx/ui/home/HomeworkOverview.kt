@@ -1,5 +1,6 @@
 package dev.eljurx.ui.home
 
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -41,6 +42,7 @@ internal fun HomeworkOverview(
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
+        border = appCardBorder(),
         color = colors.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {

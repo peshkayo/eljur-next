@@ -1,8 +1,9 @@
 package dev.eljurx.ui.home
 
+import dev.eljurx.ui.theme.appHeroShape
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -41,7 +42,8 @@ internal fun LessonCard(day: SchoolDay, bell: Bell, today: LocalDate, onOpen: ()
     }
     Surface(
         onClick = onOpen,
-        shape = RoundedCornerShape(24.dp),
+        shape = appHeroShape(),
+        border = appCardBorder(),
         color = colors.primaryContainer,
         contentColor = colors.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth(),

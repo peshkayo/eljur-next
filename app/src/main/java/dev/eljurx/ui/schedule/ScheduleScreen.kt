@@ -1,5 +1,8 @@
 package dev.eljurx.ui.schedule
 
+import dev.eljurx.ui.theme.appScaffoldColor
+import dev.eljurx.ui.theme.appTopBarColors
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,8 +73,8 @@ fun ScheduleScreen() {
         weekOffset = weekOffsetFor(key)
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Расписание") })
+    Scaffold(containerColor = appScaffoldColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
+        TopAppBar(colors = appTopBarColors(), title = { Text("Расписание") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             WeekStrip(
@@ -133,7 +136,7 @@ fun ScheduleScreen() {
 
 @Composable
 private fun DayCard(day: ScheduleDay) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), border = appCardBorder()) {
         Column(Modifier.padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
