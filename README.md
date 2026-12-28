@@ -6,6 +6,18 @@
 
 [Скачать последнюю версию APK](https://github.com/peshkayo/eljur-next/releases/latest) · [Что нового в v1.0.0](https://github.com/peshkayo/eljur-next/releases/tag/v1.0.0)
 
+## Скриншоты
+
+Реальные экраны EljurX на Android с демонстрационными данными (без персональных сведений).
+
+| Главная | Расписание | Домашние задания |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01-home.png" alt="Главная с таймером урока и прогрессом домашки" width="230"> | <img src="docs/screenshots/02-schedule.png" alt="Расписание уроков на день" width="230"> | <img src="docs/screenshots/03-homework.png" alt="Домашние задания с отметками выполнения" width="230"> |
+
+| Оценки | Сообщения |
+| :---: | :---: |
+| <img src="docs/screenshots/04-marks.png" alt="Оценки по предметам, вес и комментарии" width="230"> | <img src="docs/screenshots/05-messages.png" alt="Входящие сообщения и поиск" width="230"> |
+
 ## Возможности
 
 | Раздел | Что доступно |
