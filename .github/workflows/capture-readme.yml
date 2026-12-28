@@ -26,6 +26,10 @@ jobs:
         run: |
           set -euo pipefail
           sdk="${ANDROID_HOME:?}"
+          tooling="$(find "$sdk/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$tooling"
+          export PATH="$(dirname "$tooling"):$sdk/platform-tools:$sdk/emulator:$PATH"
+          printf "%s\n" "$(dirname "$tooling")" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
           if [[ ! -f "$sdk/platforms/android-37/android.jar" ]]; then
             if [[ ! -f "$sdk/platforms/android-37.0/android.jar" ]]; then
               sdkmanager --install "platforms;android-37" || sdkmanager --install "platforms;android-37.0"
