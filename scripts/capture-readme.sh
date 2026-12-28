@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p docs/screenshots
-adb shell wm size 1080x2400
-adb shell wm density 420
+sleep 12
+# A lightweight viewport keeps the software renderer responsive (411 dp wide).
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put global anr_show_background 0
+adb shell wm size 720x1600
+adb shell wm density 280
+sleep 5
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
@@ -13,9 +18,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 app=dev.eljurx.debug
 activity=dev.eljurx.ui.MainActivity
 adb shell am start -W -n "$app/dev.eljurx.ui.CaptureActivity"
+sleep 8
+# Pixel Launcher can ANR after resolution changes on a cold CI emulator.
+adb shell am force-stop com.google.android.apps.nexuslauncher || true
+adb shell am start -W -n "$app/$activity" --activity-single-top
 capture() {
     local name=$1 expected=$2
-    for i in {1..12}; do
+    for i in {1..18}; do
         sleep 2
         adb shell uiautomator dump /sdcard/eljurx-window.xml >/dev/null 2>&1 || continue
         if grep -Fq "$expected" <<< "$(adb shell cat /sdcard/eljurx-window.xml)"; then
@@ -25,6 +34,7 @@ capture() {
         fi
     done
     adb shell cat /sdcard/eljurx-window.xml || true
+    adb logcat -d -s AndroidRuntime:E ActivityManager:W | tail -120 || true
     echo "Expected demo content not visible: $expected"
     return 1
 }
