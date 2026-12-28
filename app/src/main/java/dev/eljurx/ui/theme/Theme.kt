@@ -1,5 +1,11 @@
 package dev.eljurx.ui.theme
 
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.core.view.WindowCompat
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -160,6 +166,17 @@ fun EljurTheme(
 ) {
     val dark = darkTheme ?: isSystemInDarkTheme()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val view = LocalView.current
+    val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull()
+    SideEffect {
+        activity?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     val style = AppStyle.fromId(styleId)
     val expressive = style == AppStyle.EXPRESSIVE
 
@@ -209,7 +226,10 @@ fun EljurTheme(
         LocalStyleBackdrop provides backdrop,
     ) {
         if (expressive) {
-            MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
+            MaterialExpressiveTheme(
+                colorScheme = scheme, motionScheme = MotionScheme.expressive(),
+                shapes = styleShapes(style), typography = styleTypography(style),
+            ) {
                 AppBackdrop(content)
             }
         } else {
