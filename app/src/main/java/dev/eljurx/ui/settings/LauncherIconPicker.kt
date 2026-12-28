@@ -62,7 +62,7 @@ internal fun LauncherIconPicker() {
     }
     Text(
         if (error) "Не удалось сменить иконку. Попробуйте ещё раз."
-        else "Обновление значка на рабочем столе может занять несколько секунд.",
+        else "Android может вернуть вас на рабочий стол. Откройте приложение снова, если оно закрылось.",
         style = MaterialTheme.typography.bodySmall,
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )

@@ -92,10 +92,20 @@ adb shell am start -W -n "$app/dev.eljurx.LauncherIconXBook"
 open_settings
 tap_label "Календарь"
 assert_alias Calendar
+# Some launchers close the task when its old entry is disabled. Relaunch each new alias.
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/dev.eljurx.LauncherIconCalendar"
+open_settings
 tap_label "Блокнот"
 assert_alias Notebook
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/dev.eljurx.LauncherIconNotebook"
+open_settings
 tap_label "Книга"
 assert_alias Book
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/dev.eljurx.LauncherIconBook"
+open_settings
 scroll_to "Версия 1.0.0"
 adb exec-out screencap -p > verification/02-version.png
 echo "Settings UI and all four launcher switches verified."
