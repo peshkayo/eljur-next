@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -104,7 +106,8 @@ private fun lessonSummary(prefix: String, lesson: Lesson) =
 @Composable
 private fun CountdownDial(seconds: Int, duration: Int?, active: Boolean) {
     val ink = MaterialTheme.colorScheme.onPrimaryContainer
-    val accent = MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
+    val accent = dialAccent(colors.primary, colors.primaryContainer, ink)
     val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.25f)
     Box(Modifier.size(104.dp * scale), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -129,4 +132,12 @@ private fun CountdownDial(seconds: Int, duration: Int?, active: Boolean) {
             Text(if (active) "до звонка" else "до начала", style = MaterialTheme.typography.labelSmall)
         }
     }
+}
+
+/** Draw the active arc in the ink color when the theme accent matches its backdrop. */
+internal fun dialAccent(accent: Color, container: Color, ink: Color): Color {
+    val a = accent.luminance()
+    val b = container.luminance()
+    val contrast = (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
+    return if (contrast < 3f) ink else accent
 }

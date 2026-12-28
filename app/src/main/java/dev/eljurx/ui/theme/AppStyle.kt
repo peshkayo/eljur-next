@@ -127,6 +127,12 @@ internal fun styleColorScheme(base: ColorScheme, style: AppStyle, dark: Boolean,
 }
 
 internal fun styleShapes(style: AppStyle): Shapes = when (style) {
+    AppStyle.EXPRESSIVE -> Shapes(
+        RoundedCornerShape(8.dp), RoundedCornerShape(14.dp),
+        RoundedCornerShape(topStart = 24.dp, topEnd = 10.dp, bottomEnd = 24.dp, bottomStart = 10.dp),
+        RoundedCornerShape(topStart = 28.dp, topEnd = 14.dp, bottomEnd = 28.dp, bottomStart = 14.dp),
+        RoundedCornerShape(topStart = 36.dp, topEnd = 16.dp, bottomEnd = 36.dp, bottomStart = 16.dp),
+    )
     AppStyle.GLASS -> Shapes(RoundedCornerShape(8.dp), RoundedCornerShape(16.dp), RoundedCornerShape(24.dp), RoundedCornerShape(28.dp), RoundedCornerShape(32.dp))
     AppStyle.CUPERTINO -> Shapes(RoundedCornerShape(4.dp), RoundedCornerShape(8.dp), RoundedCornerShape(12.dp), RoundedCornerShape(16.dp), RoundedCornerShape(20.dp))
     AppStyle.ACADEMIC -> Shapes(RoundedCornerShape(2.dp), RoundedCornerShape(4.dp), RoundedCornerShape(6.dp), RoundedCornerShape(8.dp), RoundedCornerShape(10.dp))
@@ -137,6 +143,11 @@ internal fun styleShapes(style: AppStyle): Shapes = when (style) {
 internal fun styleTypography(style: AppStyle): Typography {
     val base = Typography()
     return when (style) {
+        AppStyle.EXPRESSIVE -> base.copy(
+            headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.ExtraBold, fontSize = 26.sp),
+            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp),
+            titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
         AppStyle.GLASS -> base.copy(
             headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
             titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -219,4 +230,4 @@ internal fun appCardBorder(): BorderStroke? {
 
 @Composable
 internal fun appHeroShape(): Shape =
-    if (LocalAppStyle.current.custom) MaterialTheme.shapes.extraLarge else RoundedCornerShape(24.dp)
+    if (LocalAppStyle.current != AppStyle.MATERIAL) MaterialTheme.shapes.extraLarge else RoundedCornerShape(24.dp)
