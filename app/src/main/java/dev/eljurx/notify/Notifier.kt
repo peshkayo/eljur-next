@@ -4,46 +4,57 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.os.Build
 import androidx.core.app.NotificationCompat
-import dev.eljurx.R
-import dev.eljurx.ui.MainActivity
+import dev.eljurx.ui.AppDestination
 
-object Notifier {
+internal enum class NotificationCategory(val id: String, val title: String, val destination: AppDestination) {
+    MARKS("eljur_marks", "Оценки", AppDestination.MARKS),
+    HOMEWORK("eljur_homework", "Домашние задания", AppDestination.HOMEWORK),
+    SCHEDULE("eljur_schedule", "Расписание", AppDestination.SCHEDULE),
+    MESSAGES("eljur_messages", "Сообщения", AppDestination.MESSAGES),
+}
 
-    const val CHANNEL_ID = "eljur_sync"
+internal object Notifier {
+    private const val LEGACY_CHANNEL = "eljur_sync"
 
-    fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "ЭлЖур: оценки и домашние задания",
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                )
-            )
+    fun ensureChannels(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val legacy = manager.getNotificationChannel(LEGACY_CHANNEL)
+        val channels = NotificationCategory.entries.map { category ->
+            NotificationChannel(
+                category.id, category.title, legacy?.importance ?: NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                if (legacy != null) {
+                    setSound(legacy.sound, legacy.audioAttributes)
+                    enableVibration(legacy.shouldVibrate())
+                    enableLights(legacy.shouldShowLights())
+                    lockscreenVisibility = legacy.lockscreenVisibility
+                }
+            }
         }
+        manager.createNotificationChannels(channels)
     }
 
-    fun notify(context: Context, id: Int, title: String, text: String) {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pi = PendingIntent.getActivity(
-            context, id, intent,
+    fun notify(context: Context, category: NotificationCategory, id: Int, title: String, text: String) {
+        val intent = PendingIntent.getActivity(
+            context, id, category.destination.intent(context),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val n = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, category.id)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
-            .setContentIntent(pi)
+            .setContentIntent(intent)
             .build()
-        val nm = context.getSystemService(NotificationManager::class.java)
-        if (nm.areNotificationsEnabled()) nm.notify(id, n)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.areNotificationsEnabled()) {
+            try {
+                manager.notify(category.id, id, notification)
+            } catch (_: SecurityException) {
+                // Permission was revoked after checking it.
+            }
+        }
     }
 }

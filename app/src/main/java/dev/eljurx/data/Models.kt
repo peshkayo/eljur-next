@@ -441,7 +441,7 @@ fun parseMessages(result: JsonObject): Pair<List<MessagePreview>, Int> {
             id = o.str("id") ?: o.num("id")?.toInt()?.toString() ?: return@mapNotNull null,
             date = o.str("date") ?: "",
             subject = o.str("subject") ?: "(без темы)",
-            shortText = o.str("short_text") ?: "",
+            shortText = stripHtml(o.str("short_text").orEmpty()),
             unread = o.bool("unread"),
             sender = sender.ifBlank { o.str("user_from") ?: "" },
             withFiles = o.bool("with_files"),

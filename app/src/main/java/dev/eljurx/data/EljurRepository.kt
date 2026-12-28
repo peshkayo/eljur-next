@@ -124,10 +124,11 @@ class EljurRepository(
         parseFinalAssessments(callCached("getfinalassessments", s), s.studentId)
     }
 
-    suspend fun messages(page: Int = 1, folder: String = "inbox"): Pair<List<MessagePreview>, Int> = authed { s ->
+    suspend fun messages(page: Int = 1, folder: String = "inbox", refresh: Boolean = false): Pair<List<MessagePreview>, Int> = authed { s ->
         val result = callCached(
             "getmessages", s,
             mapOf("folder" to folder, "page" to page.toString(), "limit" to MESSAGE_PAGE_SIZE.toString()),
+            refresh,
         )
         parseMessages(result)
     }
@@ -159,6 +160,7 @@ class EljurRepository(
         val marks: Set<String>,      // "subject|date|value"
         val homework: Set<String>,   // "date|subject|text"
         val scheduleLessons: Set<String>, // "date|num|name"
+        val messages: Set<String>? = null, // null до первой проверки входящих
     )
 
     private fun snapshotFile(s: Session) =
@@ -173,6 +175,7 @@ class EljurRepository(
                 marks = o.strSet("marks"),
                 homework = o.strSet("homework"),
                 scheduleLessons = o.strSet("schedule"),
+                messages = o["messages"]?.let { o.strSet("messages") },
             )
         }.getOrNull()
     }
@@ -188,6 +191,11 @@ class EljurRepository(
             put("schedule", kotlinx.serialization.json.JsonArray(s.scheduleLessons.map {
                 kotlinx.serialization.json.JsonPrimitive(it)
             }))
+            s.messages?.let { ids ->
+                put("messages", kotlinx.serialization.json.JsonArray(ids.map {
+                    kotlinx.serialization.json.JsonPrimitive(it)
+                }))
+            }
         }
         snapshotFile(session).writeAtomically(json.encodeToString(
             kotlinx.serialization.json.JsonObject.serializer(), obj))

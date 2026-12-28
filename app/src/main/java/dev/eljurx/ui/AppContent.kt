@@ -52,14 +52,14 @@ private val tabs = listOf(
 )
 
 @Composable
-fun MainActivityContent() {
+internal fun MainActivityContent(destination: AppDestination?, onDestinationOpened: () -> Unit) {
     val app = LocalContext.current.applicationContext as EljurApp
     val session by app.sessionManager.session.collectAsState(initial = Session())
 
     val notifPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
-    val notificationsWanted = session.isLoggedIn && (session.notifyMarks || session.notifyHomework)
+    val notificationsWanted = session.isLoggedIn && session.wantsNotifications
     LaunchedEffect(notificationsWanted) {
         if (Build.VERSION.SDK_INT >= 33 && notificationsWanted) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -102,6 +102,13 @@ fun MainActivityContent() {
                         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                         launchSingleTop = true
                         restoreState = true
+                    }
+                }
+
+                LaunchedEffect(destination, session.isLoggedIn, currentRoute) {
+                    if (destination != null && session.isLoggedIn && currentRoute != null) {
+                        if (currentRoute != destination.route) openTab(destination.route)
+                        onDestinationOpened()
                     }
                 }
 

@@ -96,7 +96,7 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenSchedule: () -> Unit) {
                         onChoose = { chosenDate = it },
                         onUpdate = { key, checked, pin ->
                             val id = session.scopeId
-                            scope.launch { app.sessionManager.updateHomework(id, key, checked, pin) }
+                            scope.launch { app.updateHomework(id, key, checked, pin) }
                         },
                     )
                 }

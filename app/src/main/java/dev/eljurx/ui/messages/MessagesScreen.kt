@@ -14,14 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -29,23 +36,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
 import dev.eljurx.ui.Loadable
 import dev.eljurx.data.MessagePreview
-import dev.eljurx.data.hasNextPage
-import dev.eljurx.ui.LoadableContent
 import dev.eljurx.ui.linkify
 import dev.eljurx.ui.loadData
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,44 +66,86 @@ fun MessagesScreen() {
     val repo = app.repository
     val scope = rememberCoroutineScope()
 
-    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(1) }
-    val (state, reload) = androidx.compose.runtime.key(page) { loadData { repo.messages(page) } }
+    var inbox by remember { mutableStateOf(InboxPages()) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var requestedPage by remember { mutableIntStateOf(1) }
+    var retry by remember { mutableIntStateOf(0) }
+    val searching = query.isNotBlank()
+    var loading by remember(searching, requestedPage, retry) { mutableStateOf(false) }
+    var error by remember(searching, requestedPage, retry) { mutableStateOf<String?>(null) }
     var openMessage by remember { mutableStateOf<MessagePreview?>(null) }
+    val list = remember(inbox, query) { inbox.matching(query) }
+    val scroll = rememberLazyListState()
+
+    LaunchedEffect(query) {
+        if (searching || scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0)
+    }
+    LaunchedEffect(searching, requestedPage, retry) {
+        if (searching) delay(300)
+        try {
+            while (true) {
+                val page = inbox.nextPage ?: break
+                if (!searching && page > requestedPage) break
+                loading = true
+                val (messages, total) = repo.messages(page)
+                inbox = inbox.append(messages, total)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Не удалось загрузить сообщения"
+        } finally {
+            loading = false
+        }
+    }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Сообщения") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
-            val result = (state as? Loadable.Ok)?.value
-            val more = result != null && hasNextPage(page, result.first.size, result.second)
-            if (page > 1 || more) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { page-- }, enabled = page > 1) { Text("Назад") }
-                    Text("Страница $page")
-                    TextButton(onClick = { page++ }, enabled = more) {
-                        Text("Далее")
-                    }
-                }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Поиск во входящих") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    { IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Очистить поиск") } }
+                } else null,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (searching && inbox.nextPage != null && error == null) {
+                Text("Ищем по страницам входящих…", Modifier.padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall)
             }
-            LoadableContent(state, reload) { (list, _) ->
-                if (list.isEmpty()) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            "Нет сообщений",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(list) { m ->
-                            MessageCard(m, onClick = { openMessage = m })
+            LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(list, key = { it.id }) { message ->
+                    MessageCard(message, onClick = { openMessage = message })
+                }
+                item {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val nextPage = inbox.nextPage
+                        when {
+                            error != null -> {
+                                Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = { requestedPage = nextPage ?: 1; retry++ }) {
+                                    Text("Повторить")
+                                }
+                            }
+                            !loading && nextPage == null && list.isEmpty() -> Text(
+                                if (searching) "Ничего не найдено" else "Нет сообщений",
+                                Modifier.padding(top = 32.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            !loading && !searching && nextPage != null && inbox.messages.isNotEmpty() ->
+                                TextButton(onClick = { requestedPage = nextPage }) {
+                                    Text("Загрузить ещё")
+                                }
                         }
-                        item { Spacer(Modifier.height(16.dp)) }
+                        Spacer(Modifier.height(16.dp))
                     }
                 }
             }
@@ -205,8 +258,10 @@ private fun MessageCard(m: MessagePreview, onClick: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         m.sender.ifBlank { "Сообщение" },
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = if (m.unread) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurface,
                     )

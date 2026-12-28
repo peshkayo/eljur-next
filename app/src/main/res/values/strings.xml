@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ЭлЖур Дневник</string>
+    <string name="widget_schedule_title">Расписание</string>
+    <string name="widget_homework_title">Домашка на сегодня</string>
+    <string name="widget_lesson_title">Текущий и следующий урок</string>
+    <string name="widget_marks_title">Последние оценки</string>
     <string name="widget_schedule_desc">Уроки на сегодня</string>
-    <string name="widget_homework_desc">Домашние задания на сегодня</string>
+    <string name="widget_homework_desc">Прогресс и оставшиеся домашние задания на сегодня</string>
+    <string name="widget_lesson_desc">Текущий урок и куда идти дальше</string>
+    <string name="widget_marks_desc">Последние оценки за текущий учебный период</string>
 </resources>

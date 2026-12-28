@@ -29,7 +29,7 @@ class EljurApp : Application() {
         sessionManager = SessionManager(this)
         api = EljurApi()
         repository = EljurRepository(api, sessionManager, cacheDir)
-        Notifier.ensureChannel(this)
+        Notifier.ensureChannels(this)
         CoroutineScope(Dispatchers.IO).launch {
             // Discard the old shared cache. Preserve explicitly downloaded files.
             File(cacheDir, "api").deleteRecursively()
@@ -38,11 +38,16 @@ class EljurApp : Application() {
         }
     }
 
+    suspend fun updateHomework(scope: String, key: String, checked: Boolean, pin: Boolean) {
+        sessionManager.updateHomework(scope, key, checked, pin)
+        if (!pin) WidgetRefresher.refreshHomework(this)
+    }
+
     suspend fun logout() = withContext(NonCancellable + Dispatchers.IO) {
         val account = sessionManager.current().accountId
         repository.logout()
         getSystemService(NotificationManager::class.java).cancelAll()
-        WidgetRefresher.refresh(this@EljurApp)
+        WidgetRefresher.clear(this@EljurApp)
         FileDownloads.clear(this@EljurApp, account)
     }
 }

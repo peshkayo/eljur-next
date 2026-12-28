@@ -58,6 +58,10 @@ data class Session(
     val profileJson: String = "",
     val notifyMarks: Boolean = true,
     val notifyHomework: Boolean = true,
+    val notifySchedule: Boolean = notifyMarks || notifyHomework,
+    val notifyMessages: Boolean = false,
+    val quietHoursEnabled: Boolean = false,
+    val quietHours: QuietHours = QuietHours(),
     val syncIntervalHours: Int = 3,
     val doneHomework: Set<String> = emptySet(),
     val pinnedHomework: Set<String> = emptySet(),
@@ -69,6 +73,15 @@ data class Session(
 ) {
     val scopeId get() = "$accountId:$studentId"
     val isLoggedIn get() = token.isNotBlank() && vendor.isNotBlank()
+    val wantsNotifications get() = notifyMarks || notifyHomework || notifySchedule || notifyMessages
+}
+
+data class QuietHours(val start: Int = 22 * 60, val end: Int = 7 * 60) {
+    fun contains(minute: Int): Boolean = when {
+        start < end -> minute in start until end
+        start > end -> minute >= start || minute < end
+        else -> false
+    }
 }
 
 class SessionManager(private val context: Context) {
@@ -82,6 +95,11 @@ class SessionManager(private val context: Context) {
         val PROFILE_JSON = stringPreferencesKey("profile_json")
         val NOTIFY_MARKS = stringPreferencesKey("notify_marks")
         val NOTIFY_HOMEWORK = stringPreferencesKey("notify_homework")
+        val NOTIFY_SCHEDULE = stringPreferencesKey("notify_schedule")
+        val NOTIFY_MESSAGES = stringPreferencesKey("notify_messages")
+        val QUIET_ENABLED = stringPreferencesKey("quiet_enabled")
+        val QUIET_START = stringPreferencesKey("quiet_start")
+        val QUIET_END = stringPreferencesKey("quiet_end")
         val SYNC_HOURS = stringPreferencesKey("sync_hours")
         val DONE_HOMEWORK = stringSetPreferencesKey("done_homework")
         val PINNED_HOMEWORK = stringSetPreferencesKey("pinned_homework")
@@ -94,6 +112,10 @@ class SessionManager(private val context: Context) {
 
     private fun homeworkKey(base: Preferences.Key<Set<String>>, id: String) =
         if (id.isEmpty()) base else stringSetPreferencesKey("${base.name}:$id")
+
+    private fun Preferences.notifySchedule() = this[Keys.NOTIFY_SCHEDULE]?.toBoolean()
+        ?: ((this[Keys.NOTIFY_MARKS]?.toBoolean() ?: true) ||
+            (this[Keys.NOTIFY_HOMEWORK]?.toBoolean() ?: true))
 
     val session: Flow<Session> = context.dataStore.data.map { p ->
         val student = p[studentKey].orEmpty()
@@ -110,6 +132,13 @@ class SessionManager(private val context: Context) {
             profileJson = p[Keys.PROFILE_JSON] ?: "",
             notifyMarks = p[Keys.NOTIFY_MARKS]?.toBoolean() ?: true,
             notifyHomework = p[Keys.NOTIFY_HOMEWORK]?.toBoolean() ?: true,
+            notifySchedule = p.notifySchedule(),
+            notifyMessages = p[Keys.NOTIFY_MESSAGES]?.toBoolean() ?: false,
+            quietHoursEnabled = p[Keys.QUIET_ENABLED]?.toBoolean() ?: false,
+            quietHours = QuietHours(
+                p[Keys.QUIET_START]?.toIntOrNull()?.takeIf { it in 0..1439 } ?: QuietHours().start,
+                p[Keys.QUIET_END]?.toIntOrNull()?.takeIf { it in 0..1439 } ?: QuietHours().end,
+            ),
             syncIntervalHours = p[Keys.SYNC_HOURS]?.toIntOrNull() ?: 3,
             doneHomework = p[homeworkKey(Keys.DONE_HOMEWORK, student)] ?: emptySet(),
             pinnedHomework = p[homeworkKey(Keys.PINNED_HOMEWORK, student)] ?: emptySet(),
@@ -160,11 +189,34 @@ class SessionManager(private val context: Context) {
     }
 
     suspend fun setNotifyMarks(value: Boolean) {
-        context.dataStore.edit { p -> p[Keys.NOTIFY_MARKS] = value.toString() }
+        setNotification(Keys.NOTIFY_MARKS, value)
     }
 
     suspend fun setNotifyHomework(value: Boolean) {
-        context.dataStore.edit { p -> p[Keys.NOTIFY_HOMEWORK] = value.toString() }
+        setNotification(Keys.NOTIFY_HOMEWORK, value)
+    }
+
+    suspend fun setNotifySchedule(value: Boolean) {
+        setNotification(Keys.NOTIFY_SCHEDULE, value)
+    }
+
+    suspend fun setNotifyMessages(value: Boolean) {
+        setNotification(Keys.NOTIFY_MESSAGES, value)
+    }
+
+    private suspend fun setNotification(key: Preferences.Key<String>, value: Boolean) {
+        context.dataStore.edit { p ->
+            p[Keys.NOTIFY_SCHEDULE] = p.notifySchedule().toString()
+            p[key] = value.toString()
+        }
+    }
+
+    suspend fun setQuietHoursEnabled(value: Boolean) {
+        context.dataStore.edit { it[Keys.QUIET_ENABLED] = value.toString() }
+    }
+
+    suspend fun setQuietTime(start: Boolean, minute: Int) {
+        context.dataStore.edit { it[if (start) Keys.QUIET_START else Keys.QUIET_END] = minute.toString() }
     }
 
     suspend fun setSyncIntervalHours(hours: Int) {

@@ -1,5 +1,8 @@
 package dev.eljurx.ui.settings
 
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,11 +59,13 @@ import kotlinx.serialization.json.jsonObject
 import dev.eljurx.ui.Loadable
 import dev.eljurx.ui.loadData
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
-    val app = LocalContext.current.applicationContext as EljurApp
+    val context = LocalContext.current
+    val app = context.applicationContext as EljurApp
     val session by app.sessionManager.session.collectAsState(initial = dev.eljurx.data.Session())
     val repo = app.repository
     val scope = rememberCoroutineScope()
@@ -265,6 +271,38 @@ fun SettingsScreen(onBack: () -> Unit) {
                     ) { v -> scope.launch {
                         app.sessionManager.setNotifyHomework(v)
                     } }
+                    ToggleRow("Новые уроки в расписании", session.notifySchedule) { enabled ->
+                        scope.launch { app.sessionManager.setNotifySchedule(enabled) }
+                    }
+                    ToggleRow("Новые сообщения", session.notifyMessages) { enabled ->
+                        scope.launch { app.sessionManager.setNotifyMessages(enabled) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ToggleRow("Тихие часы", session.quietHoursEnabled) { enabled ->
+                        scope.launch { app.sessionManager.setQuietHoursEnabled(enabled) }
+                    }
+                    if (session.quietHoursEnabled) {
+                        val quiet = session.quietHours
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QuietTimeButton("С", quiet.start) { minute ->
+                                scope.launch { app.sessionManager.setQuietTime(start = true, minute = minute) }
+                            }
+                            QuietTimeButton("До", quiet.end) { minute ->
+                                scope.launch { app.sessionManager.setQuietTime(start = false, minute = minute) }
+                            }
+                        }
+                        Text(
+                            if (quiet.start == quiet.end) "Укажите разное время начала и окончания."
+                            else "В это время данные обновляются, а уведомления пропускаются.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                        })
+                    }) { Text("Уведомления в настройках Android") }
                     Spacer(Modifier.height(8.dp))
                     Text("Частота проверки", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -328,6 +366,16 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun QuietTimeButton(label: String, minute: Int, onTime: (Int) -> Unit) {
+    val context = LocalContext.current
+    val display = String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
+    OutlinedButton(onClick = {
+        TimePickerDialog(context, { _, hour, minuteOfHour -> onTime(hour * 60 + minuteOfHour) },
+            minute / 60, minute % 60, true).show()
+    }) { Text("$label $display") }
 }
 
 @Composable

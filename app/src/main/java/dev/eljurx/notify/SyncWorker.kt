@@ -15,7 +15,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.eljurx.EljurApp
 import dev.eljurx.data.EljurRepository
+import dev.eljurx.data.MessagePreview
 import dev.eljurx.data.Session
+import java.time.LocalTime
 import java.util.Date
 import java.util.concurrent.TimeUnit
 
@@ -43,6 +45,13 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             val marks = repo.marks(repo.currentPeriod(refresh = true), refresh = true)
             val hw = repo.homework(today, weekLater, refresh = true)
             val schedule = repo.schedule(today, weekLater, refresh = true)
+            val inbox = if (session.notifyMessages) try {
+                repo.messages(refresh = true).first
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } else null
 
             val newMarks = marks.flatMap { s ->
                 s.marks.map { m -> Triple(s.name, m.value, m.date) }
@@ -60,39 +69,15 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             repo.sessionLock.withLock {
                 val current = app.sessionManager.current()
                 if (session.scopeId != current.scopeId) return Result.success()
-                val next = EljurRepository.Snapshot(markKeys, hwKeys, lessonKeys)
-                if (snapshot != null) {
-                    val (addedMarks, addedHw, addedLessons) = notificationChanges(current, snapshot, next)
-
-                    // группируем новые оценки по предмету
-                    val bySubject = addedMarks.groupBy {
-                        it.substringBefore("|")
-                    }
-                    var nid = 100
-                    for ((subject, keys) in bySubject) {
-                        val values = keys.map { it.substringAfterLast("|") }
-                        Notifier.notify(
-                            applicationContext, nid++,
-                            "ЭлЖур: $subject",
-                            "Новые оценки: ${values.joinToString(", ")}",
-                        )
-                    }
-                    val hwCount = addedHw.size
-                    if (hwCount > 0) {
-                        Notifier.notify(
-                            applicationContext, nid++,
-                            "ЭлЖур: домашние задания",
-                            "Появилось новых заданий: $hwCount",
-                        )
-                    }
-                    val todayLessons = addedLessons.count { it.substringBefore("|") == today }
-                    if (todayLessons > 0) {
-                        Notifier.notify(
-                            applicationContext, nid,
-                            "ЭлЖур: расписание",
-                            "В расписании на сегодня $todayLessons новых уроков",
-                        )
-                    }
+                val next = EljurRepository.Snapshot(
+                    markKeys, hwKeys, lessonKeys,
+                    messages = if (current.notifyMessages) {
+                        inbox?.mapTo(mutableSetOf()) { it.id } ?: snapshot?.messages
+                    } else null,
+                )
+                val now = LocalTime.now()
+                if (snapshot != null && !current.notificationsPaused(now)) {
+                    postChanges(notificationChanges(current, snapshot, next), inbox.orEmpty(), today)
                 }
 
                 repo.saveSnapshot(session, next)
@@ -104,6 +89,31 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             throw e
         } catch (e: Exception) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
+    }
+
+    private fun postChanges(changes: EljurRepository.Snapshot, inbox: List<MessagePreview>, today: String) {
+        for ((subject, keys) in changes.marks.groupBy { it.substringBefore("|") }) {
+            val values = keys.map { it.substringAfterLast("|") }
+            Notifier.notify(
+                applicationContext, NotificationCategory.MARKS, subject.hashCode(),
+                "ЭлЖур: $subject", "Новые оценки: ${values.joinToString(", ")}",
+            )
+        }
+        val homework = changes.homework.size
+        if (homework > 0) {
+            Notifier.notify(applicationContext, NotificationCategory.HOMEWORK, 0,
+                "ЭлЖур: домашние задания", "Появилось новых заданий: $homework")
+        }
+        val lessons = changes.scheduleLessons.count { it.substringBefore("|") == today }
+        if (lessons > 0) {
+            Notifier.notify(applicationContext, NotificationCategory.SCHEDULE, 0,
+                "ЭлЖур: расписание", "В расписании на сегодня $lessons новых уроков")
+        }
+        val messages = inbox.count { it.unread && it.id in changes.messages.orEmpty() }
+        if (messages > 0) {
+            Notifier.notify(applicationContext, NotificationCategory.MESSAGES, 0,
+                "ЭлЖур: сообщения", "Новых непрочитанных сообщений: $messages")
         }
     }
 
@@ -144,7 +154,13 @@ internal fun notificationChanges(
 ) = EljurRepository.Snapshot(
     marks = if (session.notifyMarks) next.marks - previous.marks else emptySet(),
     homework = if (session.notifyHomework) next.homework - previous.homework else emptySet(),
-    scheduleLessons = if (session.notifyMarks || session.notifyHomework) {
+    scheduleLessons = if (session.notifySchedule) {
         next.scheduleLessons - previous.scheduleLessons
     } else emptySet(),
+    messages = if (session.notifyMessages && previous.messages != null) {
+        next.messages?.minus(previous.messages)
+    } else null,
 )
+
+internal fun Session.notificationsPaused(now: LocalTime) =
+    quietHoursEnabled && quietHours.contains(now.hour * 60 + now.minute)

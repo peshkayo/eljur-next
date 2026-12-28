@@ -155,7 +155,7 @@ fun HomeworkScreen() {
                         } else {
                             item {
                                 HomeworkCard(day, done, pinned, onFileClick = { fileDialog = it }, onToggle = { key, checked ->
-                                    scope.launch { app.sessionManager.updateHomework(session.scopeId, key, checked, pin = false) }
+                                    scope.launch { app.updateHomework(session.scopeId, key, checked, pin = false) }
                                 }, onTogglePin = { key, pin ->
                                     scope.launch { app.sessionManager.updateHomework(session.scopeId, key, pin, pin = true) }
                                 })
