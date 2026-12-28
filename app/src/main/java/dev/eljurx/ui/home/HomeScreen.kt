@@ -1,83 +1,77 @@
 package dev.eljurx.ui.home
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.eljurx.EljurApp
 import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.MarkItem
-import dev.eljurx.ui.LoadableContent
-import dev.eljurx.ui.MarkBadge
-import dev.eljurx.ui.MarkDebtsCard
-import dev.eljurx.ui.homeworkKey
-import dev.eljurx.ui.loadData
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import dev.eljurx.data.Session
+import dev.eljurx.ui.*
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+
+private val headerDate = DateTimeFormatter.ofPattern("EEEE, d MMMM", russian)
+
+// Читаем системное время заново после паузы, не накапливая погрешность таймера.
+private val clock = flow {
+    while (true) {
+        val now = LocalDateTime.now()
+        emit(now)
+        delay(1000L - now.nano / 1_000_000)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenSettings: () -> Unit) {
+fun HomeScreen(onOpenSettings: () -> Unit, onOpenSchedule: () -> Unit) {
     val app = LocalContext.current.applicationContext as EljurApp
     val repo = app.repository
-    val session by app.sessionManager.session.collectAsState(initial = dev.eljurx.data.Session())
+    val session by app.sessionManager.session.collectAsStateWithLifecycle(initialValue = Session())
     val scope = rememberCoroutineScope()
-
-    val today = EljurRepository.todayKey()
-
-    // захватываем и прошедшие дни — закреплённые задания не должны пропадать
-    val (hwState, reloadHw) = loadData(today, dev.eljurx.ui.LocalRevision.current) {
-        repo.homework(
-            EljurRepository.dateKey(EljurRepository.addDays(Date(), -14)),
-            EljurRepository.dateKey(EljurRepository.addDays(Date(), 14)),
-        )
+    val time = clock.collectAsStateWithLifecycle(initialValue = remember { LocalDateTime.now() })
+    val today by remember { derivedStateOf { time.value.toLocalDate() } }
+    val revision = LocalRevision.current
+    val (scheduleState, reloadSchedule) = loadData(today, revision) {
+        SchoolDay(repo.schedule(today.key(), today.plusDays(7).key()), today)
     }
-    val (marksState, reloadMarks) = loadData(today, dev.eljurx.ui.LocalRevision.current) {
+    val (hwState, reloadHw) = loadData(today, revision) {
+        repo.homework(today.minusDays(14).key(), today.plusDays(14).key())
+    }
+    val (marksState, reloadMarks) = loadData(today, revision) {
         repo.marks(repo.currentPeriod())
     }
+    val day = (scheduleState as? Loadable.Ok)?.value
+    val bell = remember(day) { derivedStateOf { day?.at(time.value.toLocalTime()) } }
+    val finished by remember(bell) { derivedStateOf { bell.value?.phase == Phase.FINISHED } }
+    var chosenDate by rememberSaveable(today) { mutableStateOf<String?>(null) }
 
-    Scaffold(topBar = {
+    Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
         TopAppBar(
+            windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
                 Column {
                     Text(
                         session.students.firstOrNull { it.id == session.studentId }?.label
                             ?: session.userTitle.ifBlank { "ЭлЖур" },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        SimpleDateFormat("EEEE, d MMMM", Locale.forLanguageTag("ru")).format(Date()),
-                        style = MaterialTheme.typography.bodySmall,
+                        today.format(headerDate).replaceFirstChar { it.titlecase(russian) },
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -86,51 +80,55 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
         )
     }) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { Spacer(Modifier.height(4.dp)) }
-            item {
+            item("schedule") {
+                LoadableContent(scheduleState, reloadSchedule) { schoolDay ->
+                    bell.value?.let { LessonCard(schoolDay, it, today, onOpenSchedule) }
+                }
+            }
+            item("homework") {
+                LoadableContent(hwState, reloadHw) { days ->
+                    HomeworkOverview(
+                        days, today, finished, chosenDate, session.doneHomework, session.pinnedHomework,
+                        onChoose = { chosenDate = it },
+                        onUpdate = { key, checked, pin ->
+                            val id = session.scopeId
+                            scope.launch { app.sessionManager.updateHomework(id, key, checked, pin) }
+                        },
+                    )
+                }
+            }
+            item("marks") {
                 LoadableContent(marksState, reloadMarks) { subjects ->
-                    // ДЛГ-долги — приоритетный блок сразу под расписанием
-                    val dlgs = subjects.flatMap { s ->
-                        s.marks.filter { it.isDebt }.map { s.name to it }
-                    }.sortedBy {
+                    val marks = subjects.flatMap { subject -> subject.marks.map { subject.name to it } }
+                    val debts = marks.filter { it.second.isDebt }.sortedBy {
                         EljurRepository.dateSortKey(it.second.fixUntil) ?: "99999999"
                     }
-                    // последние оценки по всем предметам, новые сверху
-                    val latest = subjects.flatMap { s ->
-                        s.marks.map { s.name to it }
-                    }.sortedByDescending {
+                    val latest = marks.sortedByDescending {
                         EljurRepository.dateSortKey(it.second.date) ?: ""
                     }.take(3)
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (dlgs.isNotEmpty()) MarkDebtsCard(dlgs)
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (debts.isNotEmpty()) MarkDebtsCard(debts)
                         if (latest.isNotEmpty()) LatestMarksCard(latest)
                     }
                 }
             }
-            item {
-                LoadableContent(hwState, reloadHw) { days ->
-                    HomeworkPreview(
-                        days, today, session.doneHomework, session.pinnedHomework,
-                        onUnpin = { key -> scope.launch { app.sessionManager.updateHomework(session.scopeId, key, false, pin = true) } },
-                    )
-                }
-            }
-            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
 
 @Composable
 private fun LatestMarksCard(marks: List<Pair<String, MarkItem>>) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Text("Последние оценки", style = MaterialTheme.typography.titleSmall)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text("Последние оценки", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
             marks.forEach { (subject, m) ->
                 Row(
@@ -155,132 +153,6 @@ private fun LatestMarksCard(marks: List<Pair<String, MarkItem>>) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeworkPreview(
-    days: List<dev.eljurx.data.HomeworkDay>,
-    today: String,
-    done: Set<String>,
-    pinned: Set<String>,
-    onUnpin: (String) -> Unit,
-) {
-    // закреплённые задания со всех загруженных дней (включая прошедшие) — в приоритете;
-    // выполненные показываем зачёркнутыми, открепить можно прямо отсюда
-    val pinnedItems = days.flatMap { day ->
-        day.items.filter { homeworkKey(day.date, it) in pinned }
-            .map { Triple(day.date, day.title.ifBlank { EljurRepository.fmtDate(day.date) }, it) }
-    }.sortedBy { it.first }
-    val todayDay = days.firstOrNull { it.date == today }
-    val todayItems = todayDay?.items.orEmpty()
-        .filter { homeworkKey(today, it) !in done }
-
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            if (pinnedItems.isEmpty() && todayItems.isEmpty()) {
-                Text("На сегодня заданий нет")
-            } else {
-            if (pinnedItems.isNotEmpty()) {
-                Text(
-                    "Закреплённые",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.height(6.dp))
-                pinnedItems.forEach { (date, dayTitle, h) ->
-                    val key = homeworkKey(date, h)
-                    val isDone = done.contains(key)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        IconButton(onClick = { onUnpin(key) }) {
-                            Icon(
-                                Icons.Filled.PushPin, contentDescription = "Открепить",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Column(Modifier.weight(1f)) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                            ) {
-                                Text(
-                                    h.subject,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            SelectionContainer {
-                                Text(
-                                    h.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    textDecoration = if (isDone)
-                                        androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                                )
-                            }
-                            Text(
-                                "сдать: $dayTitle" +
-                                    (h.timeMinutes?.let { " · ≈$it мин" } ?: ""),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                if (todayItems.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(10.dp))
-                }
-            }
-            if (todayItems.isEmpty()) {
-                Text(
-                    "На сегодня заданий нет",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Text("На сегодня", style = MaterialTheme.typography.labelLarge)
-                todayItems.forEach { h ->
-                    val isDone = done.contains(homeworkKey(today, h))
-                    Column(Modifier.padding(vertical = 5.dp)) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                        ) {
-                            Text(
-                                h.subject,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        SelectionContainer {
-                            Text(
-                                h.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        h.timeMinutes?.let {
-                            Text(
-                                "≈ $it мин",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
             }
         }
     }

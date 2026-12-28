@@ -97,6 +97,14 @@ fun MainActivityContent() {
                 val backStack by nav.currentBackStackEntryAsState()
                 val currentRoute = backStack?.destination?.route
 
+                fun openTab(route: String) {
+                    nav.navigate(route) {
+                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+
                 Scaffold(
                     bottomBar = {
                         if (session.isLoggedIn && currentRoute in tabs.map { it.route }) {
@@ -104,13 +112,7 @@ fun MainActivityContent() {
                                 tabs.forEach { tab ->
                                     NavigationBarItem(
                                         selected = currentRoute == tab.route,
-                                        onClick = {
-                                            nav.navigate(tab.route) {
-                                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
+                                        onClick = { openTab(tab.route) },
                                         icon = { Icon(tab.icon, contentDescription = tab.label) },
                                     )
                                 }
@@ -124,7 +126,12 @@ fun MainActivityContent() {
                         modifier = Modifier.padding(padding),
                     ) {
                         composable("login") { LoginScreen() }
-                        composable("home") { HomeScreen(onOpenSettings = { nav.navigate("settings") }) }
+                        composable("home") {
+                            HomeScreen(
+                                onOpenSettings = { nav.navigate("settings") },
+                                onOpenSchedule = { openTab("schedule") },
+                            )
+                        }
                         composable("schedule") { ScheduleScreen() }
                         composable("homework") { HomeworkScreen() }
                         composable("marks") { MarksScreen() }
