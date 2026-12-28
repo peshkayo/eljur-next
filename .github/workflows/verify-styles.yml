@@ -1,0 +1,85 @@
+name: Verify six visual styles
+on:
+  push:
+    branches: [pob/verify-six-styles]
+    paths:
+      - 'app/src/debug/**'
+      - 'app/src/main/**'
+      - 'app/build.gradle.kts'
+      - 'scripts/verify-styles.sh'
+      - '.github/workflows/verify-styles.yml'
+
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/pob/verify-six-styles'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install compile SDK and enable KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?}"
+          tooling="$(find "$sdk/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$tooling"
+          export PATH="$(dirname "$tooling"):$sdk/platform-tools:$sdk/emulator:$PATH"
+          printf "%s\n" "$(dirname "$tooling")" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+          if [[ ! -f "$sdk/platforms/android-37/android.jar" ]]; then
+            if [[ ! -f "$sdk/platforms/android-37.0/android.jar" ]]; then
+              sdkmanager --install "platforms;android-37" || sdkmanager --install "platforms;android-37.0"
+            fi
+            if [[ ! -d "$sdk/platforms/android-37" && -f "$sdk/platforms/android-37.0/android.jar" ]]; then
+              ln -s android-37.0 "$sdk/platforms/android-37"
+            fi
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Assemble screenshot build
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Verify and capture all six styles
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash scripts/verify-styles.sh
+      - name: Save screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: EljurX-style-verification
+          path: verification/styles/*.png
+          if-no-files-found: error
+  publish:
+    needs: capture
+    if: github.ref == 'refs/heads/pob/verify-six-styles'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: EljurX-style-verification
+          path: verification/styles
+      - name: Commit screenshots on capture branch only
+        run: |
+          test "$(find verification/styles -maxdepth 1 -name '*.png' | wc -l)" -eq 7
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add verification/styles/*.png
+          git commit -m "Capture six verified EljurX styles"
+          git push origin HEAD:refs/heads/pob/verify-six-styles
