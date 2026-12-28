@@ -49,8 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
+import dev.eljurx.BuildConfig
 import dev.eljurx.data.Profile
 import dev.eljurx.notify.SyncWorker
 import dev.eljurx.data.parseProfile
@@ -364,6 +366,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             Text(
                 "Неофициальный клиент. Данные запрашиваются у API ЭлЖур " +
                     "от имени вашего аккаунта. Токен хранится локально на устройстве.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Версия ${BuildConfig.VERSION_NAME}",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
