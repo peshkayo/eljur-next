@@ -8,7 +8,7 @@ on:
       - '.github/workflows/capture-readme.yml'
 
 permissions:
-  contents: write
+  contents: read
 jobs:
   capture:
     if: github.ref == 'refs/heads/pob/readme-screenshots-capture'
@@ -16,12 +16,14 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Install SDK and emulator
+      - name: Install compile SDK and enable KVM
         shell: bash
         run: |
           set -euo pipefail
@@ -38,27 +40,42 @@ jobs:
               ln -s android-37.0 "$sdk/platforms/android-37"
             fi
           fi
-          sdkmanager --install "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64"
-          sudo chmod a+rw /dev/kvm
-          echo no | avdmanager create avd --force -n eljurx_demo -k "system-images;android-36;google_apis;x86_64"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
       - name: Assemble screenshot build
         run: ./gradlew --no-daemon assembleDebug
-      - name: Start isolated emulator
-        shell: bash
-        run: |
-          nohup "$ANDROID_HOME/emulator/emulator" -avd eljurx_demo -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/eljurx-emulator.log 2>&1 &
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done'
       - name: Capture real app screens using demo data
-        run: bash scripts/capture-readme.sh
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash scripts/capture-readme.sh
       - name: Save screenshots
         uses: actions/upload-artifact@v4
         with:
           name: EljurX-README-screenshots
           path: docs/screenshots/*.png
           if-no-files-found: error
+  publish:
+    needs: capture
+    if: github.ref == 'refs/heads/pob/readme-screenshots-capture'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: EljurX-README-screenshots
+          path: docs/screenshots
       - name: Commit screenshots on capture branch only
         run: |
+          test "$(find docs/screenshots -maxdepth 1 -name '*.png' | wc -l)" -eq 5
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/screenshots/*.png
