@@ -1,5 +1,11 @@
 package dev.eljurx.ui.theme
 
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.core.view.WindowCompat
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -11,6 +17,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -134,12 +141,19 @@ fun accentById(id: String): AccentPalette =
     Accents.firstOrNull { it.id == id } ?: Accents.first()
 
 /** Форма кнопок: "round" — скруглённые «таблетки», "rect" — обычные с радиусом. */
-fun appButtonShape(style: String): androidx.compose.ui.graphics.Shape =
-    if (style == "rect") {
-        androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
-    } else {
-        androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
+@Composable
+fun appButtonShape(style: String): androidx.compose.ui.graphics.Shape {
+    val rect = style == "rect"
+    val radius = when (LocalAppStyle.current) {
+        AppStyle.BRUTALISM -> if (rect) 0.dp else 4.dp
+        AppStyle.ACADEMIC -> if (rect) 4.dp else 10.dp
+        AppStyle.CUPERTINO -> if (rect) 8.dp else 14.dp
+        AppStyle.GLASS -> if (rect) 16.dp else null
+        else -> if (rect) 14.dp else null
     }
+    return if (radius != null) androidx.compose.foundation.shape.RoundedCornerShape(radius)
+    else androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -147,12 +161,24 @@ fun EljurTheme(
     darkTheme: Boolean? = null,   // null = как в системе
     accentId: String = "blue",
     amoled: Boolean = false,
-    styleId: String = "material", // material | expressive
+    styleId: String = "material",
     content: @Composable () -> Unit,
 ) {
     val dark = darkTheme ?: isSystemInDarkTheme()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val expressive = styleId == "expressive"
+    val view = LocalView.current
+    val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull()
+    SideEffect {
+        activity?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    val style = AppStyle.fromId(styleId)
+    val expressive = style == AppStyle.EXPRESSIVE
 
     var scheme = if (accentId == "dynamic" &&
         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
@@ -177,6 +203,8 @@ fun EljurTheme(
         )
     }
 
+    scheme = styleColorScheme(scheme, style, dark, defaultAccent = accentId == "blue")
+
     // AMOLED: в тёмной теме уводим все поверхности в чистый чёрный
     if (dark && amoled) {
         scheme = scheme.copy(
@@ -191,13 +219,23 @@ fun EljurTheme(
         )
     }
 
-    if (expressive) {
-        MaterialExpressiveTheme(
-            colorScheme = scheme,
-            motionScheme = MotionScheme.expressive(),
-            content = content,
-        )
-    } else {
-        MaterialTheme(colorScheme = scheme, content = content)
+    val backdrop = !(dark && amoled) && (style == AppStyle.GLASS || style == AppStyle.ACADEMIC)
+    CompositionLocalProvider(
+        LocalAppStyle provides style,
+        LocalStyleDark provides dark,
+        LocalStyleBackdrop provides backdrop,
+    ) {
+        if (expressive) {
+            MaterialExpressiveTheme(
+                colorScheme = scheme, motionScheme = MotionScheme.expressive(),
+                shapes = styleShapes(style), typography = styleTypography(style),
+            ) {
+                AppBackdrop(content)
+            }
+        } else {
+            MaterialTheme(colorScheme = scheme, shapes = styleShapes(style), typography = styleTypography(style)) {
+                AppBackdrop(content)
+            }
+        }
     }
 }

@@ -1,5 +1,8 @@
 package dev.eljurx.ui.homework
 
+import dev.eljurx.ui.theme.appScaffoldColor
+import dev.eljurx.ui.theme.appTopBarColors
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -101,8 +104,8 @@ fun HomeworkScreen() {
         weekOffset = weekOffsetFor(key)
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Домашние задания") })
+    Scaffold(containerColor = appScaffoldColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
+        TopAppBar(colors = appTopBarColors(), title = { Text("Домашние задания") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,7 +185,7 @@ private fun HomeworkCard(
     onToggle: (String, Boolean) -> Unit,
     onTogglePin: (String, Boolean) -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), border = appCardBorder()) {
         Column(Modifier.padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(

@@ -5,6 +5,24 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import dev.eljurx.ui.theme.AppStyle
+import dev.eljurx.ui.theme.LocalAppStyle
+import dev.eljurx.ui.theme.appCardBorder
+import dev.eljurx.ui.theme.appScaffoldColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -127,19 +145,13 @@ internal fun MainActivityContent(destination: AppDestination?, onDestinationOpen
                 }
 
                 Scaffold(
+                    containerColor = appScaffoldColor(),
+                    contentColor = MaterialTheme.colorScheme.onBackground,
                     bottomBar = {
                         if (session.isLoggedIn && currentRoute in tabs.map { it.route }) {
                             Column {
                                 if (!online) OfflineBar(session.lastSync)
-                                NavigationBar {
-                                    tabs.forEach { tab ->
-                                        NavigationBarItem(
-                                            selected = currentRoute == tab.route,
-                                            onClick = { openTab(tab.route) },
-                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                        )
-                                    }
-                                }
+                                AppBottomNavigation(currentRoute, ::openTab)
                             }
                         }
                     },
@@ -162,6 +174,87 @@ internal fun MainActivityContent(destination: AppDestination?, onDestinationOpen
                         composable("messages") { MessagesScreen() }
                         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppBottomNavigation(currentRoute: String?, onSelect: (String) -> Unit) {
+    val style = LocalAppStyle.current
+    if (!style.custom) {
+        // Preserve standard Material navigation in both existing styles.
+        NavigationBar {
+            tabs.forEach { tab ->
+                NavigationBarItem(
+                    selected = currentRoute == tab.route,
+                    onClick = { onSelect(tab.route) },
+                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                )
+            }
+        }
+        return
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val floating = style == AppStyle.GLASS
+    val outerShape = when (style) {
+        AppStyle.GLASS -> RoundedCornerShape(30.dp)
+        AppStyle.ACADEMIC -> RoundedCornerShape(8.dp)
+        AppStyle.BRUTALISM -> RoundedCornerShape(2.dp)
+        else -> RectangleShape
+    }
+    val itemShape = when (style) {
+        AppStyle.GLASS -> RoundedCornerShape(22.dp)
+        AppStyle.ACADEMIC -> RoundedCornerShape(5.dp)
+        AppStyle.BRUTALISM -> RoundedCornerShape(2.dp)
+        else -> RoundedCornerShape(8.dp)
+    }
+    val customPadding = if (floating) 12.dp else 0.dp
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+            .padding(horizontal = customPadding, vertical = if (floating) 6.dp else 0.dp),
+        shape = outerShape,
+        color = if (floating) colors.surfaceContainerHigh else colors.surfaceContainerLow,
+        border = appCardBorder(),
+        shadowElevation = if (floating) 3.dp else 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().selectableGroup().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val cup = style == AppStyle.CUPERTINO
+                val brutal = style == AppStyle.BRUTALISM
+                val tint = when {
+                    !selected -> colors.onSurfaceVariant
+                    cup -> colors.primary
+                    brutal -> colors.onSecondaryContainer
+                    else -> colors.onPrimaryContainer
+                }
+                val selectedBackground = when {
+                    !selected || cup -> Color.Transparent
+                    brutal -> colors.secondaryContainer
+                    else -> colors.primaryContainer
+                }
+                Column(
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp).clip(itemShape)
+                        .background(selectedBackground)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab.route) })
+                        .padding(horizontal = 2.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected || brutal) FontWeight.Bold else FontWeight.Normal,
+                        color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

@@ -1,5 +1,6 @@
 package dev.eljurx.ui.marks
 
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -335,6 +336,7 @@ private fun GradeCalculator(stats: GradeStatistics) {
 private fun StatisticsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        border = appCardBorder(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,9 @@
 package dev.eljurx.ui.settings
 
+import dev.eljurx.ui.theme.appScaffoldColor
+import dev.eljurx.ui.theme.appTopBarColors
+import dev.eljurx.ui.theme.appCardBorder
+import dev.eljurx.ui.theme.AppStyle
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.provider.Settings
@@ -80,8 +84,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var syncRequest by remember { mutableStateOf<java.util.UUID?>(null) }
 
-    Scaffold(topBar = {
-        TopAppBar(
+    Scaffold(containerColor = appScaffoldColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
+        TopAppBar(colors = appTopBarColors(), 
             title = { Text("Настройки") },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
@@ -97,7 +101,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // профиль
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), border = appCardBorder()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Аккаунт", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
@@ -135,25 +139,29 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             // оформление
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), border = appCardBorder()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Оформление", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     Text("Стиль", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("material" to "Material", "expressive" to "Экспрессивный")
-                            .forEach { (style, label) ->
-                                val selected = session.styleId == style
-                                if (selected) {
-                                    Button(onClick = {}, shape = btnShape) { Text(label) }
-                                } else {
-                                    OutlinedButton(onClick = {
-                                        scope.launch { app.sessionManager.setStyleId(style) }
-                                    }, shape = btnShape) { Text(label) }
-                                }
+                        AppStyle.entries.forEach { style ->
+                            val selected = AppStyle.fromId(session.styleId) == style
+                            if (selected) {
+                                Button(onClick = {}, shape = btnShape) { Text(style.title) }
+                            } else {
+                                OutlinedButton(onClick = {
+                                    scope.launch { app.sessionManager.setStyleId(style.id) }
+                                }, shape = btnShape) { Text(style.title) }
                             }
+                        }
                     }
+                    Text(
+                        AppStyle.fromId(session.styleId).description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(12.dp))
                     Text("Тема", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
@@ -260,7 +268,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             // уведомления
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), border = appCardBorder()) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Уведомления", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))

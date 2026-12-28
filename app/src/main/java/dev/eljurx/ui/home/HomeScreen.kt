@@ -1,5 +1,8 @@
 package dev.eljurx.ui.home
 
+import dev.eljurx.ui.theme.appScaffoldColor
+import dev.eljurx.ui.theme.appTopBarColors
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -72,8 +75,8 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenSchedule: () -> Unit) {
     val finished by remember(bell) { derivedStateOf { bell.value?.phase == Phase.FINISHED } }
     var chosenDate by rememberSaveable(today) { mutableStateOf<String?>(null) }
 
-    Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
-        TopAppBar(
+    Scaffold(containerColor = appScaffoldColor(), contentColor = MaterialTheme.colorScheme.onBackground, contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
+        TopAppBar(colors = appTopBarColors(), 
             windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
                 Column {
@@ -159,6 +162,7 @@ private fun LatestMarksCard(marks: List<Pair<String, MarkItem>>) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
+        border = appCardBorder(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(18.dp)) {

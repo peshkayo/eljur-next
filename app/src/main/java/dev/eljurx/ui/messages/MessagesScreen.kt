@@ -1,5 +1,8 @@
 package dev.eljurx.ui.messages
 
+import dev.eljurx.ui.theme.appScaffoldColor
+import dev.eljurx.ui.theme.appTopBarColors
+import dev.eljurx.ui.theme.appCardBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -110,8 +113,8 @@ fun MessagesScreen() {
         }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Сообщения") })
+    Scaffold(containerColor = appScaffoldColor(), contentColor = MaterialTheme.colorScheme.onBackground, topBar = {
+        TopAppBar(colors = appTopBarColors(), title = { Text("Сообщения") })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
@@ -270,6 +273,7 @@ fun MessagesScreen() {
 private fun MessageCard(m: MessagePreview, onClick: () -> Unit) {
     Card(
         Modifier.fillMaxWidth().clickable(onClick = onClick),
+        border = appCardBorder(),
         colors = if (m.unread) CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
         ) else CardDefaults.cardColors(),
