@@ -4,12 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.annotation.MipmapRes
 import dev.eljurx.R
 
 internal enum class LauncherIcon(
     val title: String,
-    @MipmapRes val resource: Int,
+    val resource: Int,
     private val alias: String,
 ) {
     BOOK("Книга", R.mipmap.ic_launcher, "LauncherIconBook"),
