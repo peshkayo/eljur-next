@@ -40,9 +40,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,8 +78,8 @@ fun MarksScreen() {
     val app = LocalContext.current.applicationContext as EljurApp
     val repo = app.repository
 
-    // 0 — по дням (неделя), 1 — за триместр
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val statisticsState = rememberSaveableStateHolder()
 
     // ---------- периоды ----------
     val (periodsState, _) = loadData(dev.eljurx.ui.LocalRevision.current) { repo.periods() }
@@ -87,10 +90,12 @@ fun MarksScreen() {
         val e = EljurRepository.dateSortKey(it.end)
         s != null && e != null && today >= s && today <= e
     } ?: periods.lastOrNull()
-    var chosenPeriod by remember { mutableStateOf<String?>(null) }
+    var chosenPeriod by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedPeriod = periods.firstOrNull { it.name == chosenPeriod } ?: currentPeriod
 
-    val (state, reload) = loadData(selectedPeriod, dev.eljurx.ui.LocalRevision.current) { repo.marks(selectedPeriod) }
+    val (state, reload) = key(selectedPeriod) {
+        loadData(dev.eljurx.ui.LocalRevision.current) { repo.marks(selectedPeriod) }
+    }
     val (finalsState, reloadFinals) = loadData { repo.finalAssessments() }
 
     // предзагрузка оценок по всем периодам параллельно —
@@ -135,16 +140,15 @@ fun MarksScreen() {
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp),
             ) {
-                SegmentedButton(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                ) { Text("По дням") }
-                SegmentedButton(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                ) { Text("За триместр") }
+                val labels = listOf("По дням", "За период", "Статистика")
+                labels.forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                        icon = {},
+                    ) { Text(label) }
+                }
             }
 
             if (tab == 0) {
@@ -190,6 +194,12 @@ fun MarksScreen() {
                 }
                 Spacer(Modifier.height(8.dp))
                 LoadableContent(state, reload) { subjects ->
+                    if (tab == 2) {
+                        statisticsState.SaveableStateProvider("gradeStatistics") {
+                            GradeStatisticsContent(subjects)
+                        }
+                        return@LoadableContent
+                    }
                     // ДЛГ-долги по всем предметам, отсортированные по сроку исправления
                     val dlgs = subjects.flatMap { s ->
                         s.marks.filter { it.isDebt }.map { s.name to it }
