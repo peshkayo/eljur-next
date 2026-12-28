@@ -1,0 +1,62 @@
+name: Capture README screenshots
+on:
+  push:
+    branches: [pob/readme-screenshots-capture]
+    paths:
+      - 'app/src/debug/**'
+      - 'scripts/capture-readme.sh'
+      - '.github/workflows/capture-readme.yml'
+
+permissions:
+  contents: write
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/pob/readme-screenshots-capture'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install SDK and emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:?}"
+          if [[ ! -f "$sdk/platforms/android-37/android.jar" ]]; then
+            if [[ ! -f "$sdk/platforms/android-37.0/android.jar" ]]; then
+              sdkmanager --install "platforms;android-37" || sdkmanager --install "platforms;android-37.0"
+            fi
+            if [[ ! -d "$sdk/platforms/android-37" && -f "$sdk/platforms/android-37.0/android.jar" ]]; then
+              ln -s android-37.0 "$sdk/platforms/android-37"
+            fi
+          fi
+          sdkmanager --install "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64"
+          sudo chmod a+rw /dev/kvm
+          echo no | avdmanager create avd --force -n eljurx_demo -k "system-images;android-36;google_apis;x86_64"
+      - name: Assemble screenshot build
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Start isolated emulator
+        shell: bash
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd eljurx_demo -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/eljurx-emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done'
+      - name: Capture real app screens using demo data
+        run: bash scripts/capture-readme.sh
+      - name: Save screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: EljurX-README-screenshots
+          path: docs/screenshots/*.png
+          if-no-files-found: error
+      - name: Commit screenshots on capture branch only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/*.png
+          git commit -m "Capture actual EljurX demo screens"
+          git push origin HEAD:refs/heads/pob/readme-screenshots-capture
