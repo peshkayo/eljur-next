@@ -168,7 +168,7 @@ class HomeworkWidgetProvider : BaseWidgetProvider() {
     override suspend fun bind(app: EljurApp, session: Session, views: RemoteViews) {
         val today = LocalDate.now()
         val date = today.key()
-        val all = app.repository.homework(date, today.plusDays(7).key())
+        val all = app.repository.homework(date, today.plusDays(7).key(), requiredDay = date)
             .firstOrNull { it.date == date }?.items.orEmpty()
         val done = app.sessionManager.current().takeIf { it.scopeId == session.scopeId }?.doneHomework.orEmpty()
         val remaining = all.filterNot { homeworkKey(date, it) in done }
@@ -206,7 +206,7 @@ class LessonWidgetProvider : BaseWidgetProvider() {
 
     override suspend fun bind(app: EljurApp, session: Session, views: RemoteViews) {
         val today = LocalDate.now()
-        val days = app.repository.schedule(today.key(), today.plusDays(7).key())
+        val days = app.repository.schedule(today.key(), today.plusDays(7).key(), requiredDay = today.key())
         val now = LocalDateTime.now()
         val school = SchoolDay(days, now.toLocalDate())
         val bell = school.at(now.toLocalTime())

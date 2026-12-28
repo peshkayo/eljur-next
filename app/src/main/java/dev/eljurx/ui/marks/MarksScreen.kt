@@ -96,7 +96,7 @@ fun MarksScreen() {
     val (state, reload) = key(selectedPeriod) {
         loadData(dev.eljurx.ui.LocalRevision.current) { repo.marks(selectedPeriod) }
     }
-    val (finalsState, reloadFinals) = loadData { repo.finalAssessments() }
+    val (finalsState, reloadFinals) = loadData(dev.eljurx.ui.LocalRevision.current) { repo.finalAssessments() }
 
     // предзагрузка оценок по всем периодам параллельно —
     // переключение триместров не ждёт сеть (callCached дедуплицирует)
@@ -107,14 +107,14 @@ fun MarksScreen() {
     }
 
     // ---------- оценки по дням ----------
-    var weekOffset by remember { mutableIntStateOf(0) }
+    var weekOffset by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val keys = weekKeys(weekOffset)
 
     // кэш по неделям: соседние недели предзагружаются — свайп бесшовный
     val (weekDays, weekError, reloadWeek) = rememberWeekCache(weekOffset) { f, t ->
         repo.marksRange(f, t)
     }
-    var selectedKey by remember { mutableStateOf(today) }
+    var selectedKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(today) }
 
     fun setWeekOffset(newOffset: Int) {
         val newKeys = weekKeys(newOffset)

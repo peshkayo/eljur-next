@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Refresh
+import androidx.work.WorkManager
+import dev.eljurx.notify.SyncWorker
+import dev.eljurx.ui.syncTime
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,11 +49,20 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenSchedule: () -> Unit) {
     val time = clock.collectAsStateWithLifecycle(initialValue = remember { LocalDateTime.now() })
     val today by remember { derivedStateOf { time.value.toLocalDate() } }
     val revision = LocalRevision.current
+    val online by app.connectivity.online.collectAsStateWithLifecycle()
+    var request by rememberSaveable { mutableStateOf<java.util.UUID?>(null) }
+    val work = request?.let { id ->
+        val info by remember(id) { WorkManager.getInstance(app).getWorkInfoByIdFlow(id) }
+            .collectAsStateWithLifecycle(initialValue = null)
+        info
+    }
+    val syncing = request != null && work?.state?.isFinished != true
     val (scheduleState, reloadSchedule) = loadData(today, revision) {
-        SchoolDay(repo.schedule(today.key(), today.plusDays(7).key()), today)
+        val days = repo.schedule(today.key(), today.plusDays(7).key(), requiredDay = today.key())
+        SchoolDay(days, today)
     }
     val (hwState, reloadHw) = loadData(today, revision) {
-        repo.homework(today.minusDays(14).key(), today.plusDays(14).key())
+        repo.homework(today.minusDays(14).key(), today.plusDays(14).key(), requiredDay = today.key())
     }
     val (marksState, reloadMarks) = loadData(today, revision) {
         repo.marks(repo.currentPeriod())
@@ -76,7 +89,16 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenSchedule: () -> Unit) {
                     )
                 }
             },
-            actions = { IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Настройки") } },
+            actions = {
+                IconButton(
+                    enabled = online && !syncing,
+                    onClick = { request = SyncWorker.syncNow(app) },
+                ) {
+                    if (syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Filled.Refresh, "Обновить дневник")
+                }
+                IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Настройки") }
+            },
         )
     }) { padding ->
         LazyColumn(
@@ -84,6 +106,18 @@ fun HomeScreen(onOpenSettings: () -> Unit, onOpenSchedule: () -> Unit) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (online) {
+                item("sync") {
+                    val failed = work?.state == androidx.work.WorkInfo.State.FAILED
+                    val label = when {
+                        failed -> "Не удалось обновить дневник"
+                        syncing -> "Обновляем дневник…"
+                        else -> syncTime(session.lastSync)
+                    }
+                    Text(label, style = MaterialTheme.typography.labelMedium,
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             item("schedule") {
                 LoadableContent(scheduleState, reloadSchedule) { schoolDay ->
                     bell.value?.let { LessonCard(schoolDay, it, today, onOpenSchedule) }

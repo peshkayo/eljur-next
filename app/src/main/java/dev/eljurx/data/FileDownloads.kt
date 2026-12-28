@@ -25,15 +25,27 @@ object FileDownloads {
         }
     }
 
+    private fun target(context: Context, session: Session, scope: String, url: String, name: String): File {
+        val safeName = name.substringAfterLast('/').substringAfterLast('\\')
+            .trim().trim('.').ifBlank { "file" }
+        val directory = File(root(context), "${session.accountId}/${cacheId(scope)}/${cacheId(url)}")
+        return File(directory, safeName)
+    }
+
+    suspend fun isSaved(context: Context, scope: String, file: HomeworkFile): Boolean =
+        withContext(Dispatchers.IO) {
+            val session = (context.applicationContext as EljurApp).sessionManager.current()
+            session.isLoggedIn && session.scopeId == scope && context.getExternalFilesDir(null) != null &&
+                target(context, session, scope, file.url, file.name).isFile
+        }
+
     suspend fun download(context: Context, scope: String, url: String, name: String): File =
         withContext(Dispatchers.IO) {
             val app = context.applicationContext as EljurApp
             val session = app.sessionManager.current()
             check(session.isLoggedIn && session.scopeId == scope) { "Аккаунт изменился" }
-            val safeName = name.substringAfterLast('/').substringAfterLast('\\')
-                .trim().trim('.').ifBlank { "file" }
-            val directory = File(root(context), "${session.accountId}/${cacheId(scope)}/${cacheId(url)}")
-            val file = File(directory, safeName)
+            val file = target(context, session, scope, url, name)
+            val directory = requireNotNull(file.parentFile)
             if (file.isFile) return@withContext file
 
             val tmp = File.createTempFile("attachment", ".tmp", root(context).apply { mkdirs() })

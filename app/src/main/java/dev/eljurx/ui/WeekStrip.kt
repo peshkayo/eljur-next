@@ -303,25 +303,28 @@ fun <T> rememberWeekCache(
     loader: suspend (from: String, to: String) -> List<T>,
 ): Triple<List<T>?, String?, () -> Unit> {
     val revision = LocalRevision.current
-    val cache = remember(revision) { mutableStateMapOf<String, List<T>>() }
+    val cache = remember { mutableStateMapOf<String, List<T>>() }
     var error by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     val keys = weekKeys(weekOffset)
     val from = keys.first()
-    val to = keys.last()
+    val loaded = remember(revision) { mutableSetOf<String>() }
 
     LaunchedEffect(from, tick, revision) {
-        if (from in cache) error = null
+        error = null
+        val nearby = (-1..1).map { weekKeys(weekOffset + it).first() }
+        cache.keys.toList().filterNot { it in nearby }.forEach { cache.remove(it) }
+        loaded.retainAll(nearby.toSet())
         coroutineScope {
-            listOf(weekOffset - 1, weekOffset, weekOffset + 1).forEach { off ->
+            listOf(weekOffset, weekOffset - 1, weekOffset + 1).forEach { off ->
                 val ks = weekKeys(off)
                 val f = ks.first()
                 val t = ks.last()
-                if (f !in cache) {
+                if (f !in loaded) {
                     launch {
                         try {
-                            val r = loader(f, t)
-                            cache[f] = r
+                            dev.eljurx.data.loadSavedFirst({ loader(f, t) }) { cache[f] = it }
+                            loaded.add(f)
                             if (off == weekOffset) error = null
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -338,6 +341,7 @@ fun <T> rememberWeekCache(
 
     val data = if (from in cache) cache.values.flatten() else null
     val reload = {
+        loaded.remove(from)
         cache.remove(from)
         tick++
         Unit

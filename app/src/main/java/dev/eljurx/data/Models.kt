@@ -47,7 +47,7 @@ fun parseStudents(rules: JsonObject): List<Student> =
         Student(id, record.str("title") ?: record.str("name") ?: fullName.ifBlank { "Ученик $id" })
     }
 
-private fun studentRecord(result: JsonObject, studentId: String): JsonObject? {
+internal fun studentRecord(result: JsonObject, studentId: String): JsonObject? {
     val records = result.studentRecords()
     if (studentId.isBlank() || records.isEmpty()) return records.firstOrNull()?.second
     return records.firstOrNull { it.first == studentId }?.second

@@ -5,6 +5,19 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DateRange
@@ -56,6 +69,7 @@ internal fun MainActivityContent(destination: AppDestination?, onDestinationOpen
     val app = LocalContext.current.applicationContext as EljurApp
     val session by app.sessionManager.session.collectAsState(initial = Session())
 
+    val online by app.connectivity.online.collectAsState()
     val notifPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -65,16 +79,16 @@ internal fun MainActivityContent(destination: AppDestination?, onDestinationOpen
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    LaunchedEffect(session.accountId) {
-        if (session.isLoggedIn) runCatching { app.repository.refreshProfile() }
+    LaunchedEffect(session.accountId, online) {
+        if (session.isLoggedIn && online) runCatching { app.repository.refreshProfile() }
     }
     LaunchedEffect(session.accountId, session.syncIntervalHours) {
         if (session.isLoggedIn) SyncWorker.schedule(app, session.syncIntervalHours)
     }
-    LaunchedEffect(session.scopeId) {
+    LaunchedEffect(session.scopeId, online) {
         if (session.isLoggedIn) {
             WidgetRefresher.refresh(app)
-            SyncWorker.syncNow(app)
+            if (online) SyncWorker.syncNow(app)
         }
     }
 
@@ -90,7 +104,7 @@ internal fun MainActivityContent(destination: AppDestination?, onDestinationOpen
         styleId = session.styleId,
     ) {
         val revision by app.repository.revision.collectAsState()
-        androidx.compose.runtime.CompositionLocalProvider(LocalRevision provides revision) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalRevision provides (revision * 2 + if (online) 1 else 0)) {
             key(session.scopeId) {
                 val nav = rememberNavController()
                 val startRoute = if (session.isLoggedIn) "home" else "login"
@@ -115,13 +129,16 @@ internal fun MainActivityContent(destination: AppDestination?, onDestinationOpen
                 Scaffold(
                     bottomBar = {
                         if (session.isLoggedIn && currentRoute in tabs.map { it.route }) {
-                            NavigationBar {
-                                tabs.forEach { tab ->
-                                    NavigationBarItem(
-                                        selected = currentRoute == tab.route,
-                                        onClick = { openTab(tab.route) },
-                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    )
+                            Column {
+                                if (!online) OfflineBar(session.lastSync)
+                                NavigationBar {
+                                    tabs.forEach { tab ->
+                                        NavigationBarItem(
+                                            selected = currentRoute == tab.route,
+                                            onClick = { openTab(tab.route) },
+                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -148,5 +165,26 @@ internal fun MainActivityContent(destination: AppDestination?, onDestinationOpen
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun syncTime(timestamp: Long): String = remember(timestamp) {
+    if (timestamp == 0L) "Синхронизаций ещё не было"
+    else "Синхронизация " + Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("dd.MM · HH:mm"))
+}
+
+@Composable
+private fun OfflineBar(lastSync: Long) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val color = MaterialTheme.colorScheme.onSecondaryContainer
+        Icon(Icons.Filled.CloudOff, null, tint = color)
+        Text("Офлайн · " + syncTime(lastSync), Modifier.padding(start = 10.dp),
+            style = MaterialTheme.typography.labelMedium, color = color)
     }
 }

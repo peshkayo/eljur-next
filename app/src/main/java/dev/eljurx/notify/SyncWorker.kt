@@ -18,7 +18,10 @@ import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.MessagePreview
 import dev.eljurx.data.Session
 import java.time.LocalTime
-import java.util.Date
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.TimeUnit
 
 /**
@@ -40,24 +43,42 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val session = app.sessionManager.current()
         if (!session.isLoggedIn) return Result.success()
         return try {
-            val today = EljurRepository.todayKey()
-            val weekLater = EljurRepository.dateKey(EljurRepository.addDays(Date(), 7))
-            val marks = repo.marks(repo.currentPeriod(refresh = true), refresh = true)
-            val hw = repo.homework(today, weekLater, refresh = true)
-            val schedule = repo.schedule(today, weekLater, refresh = true)
-            val inbox = if (session.notifyMessages) try {
-                repo.messages(refresh = true).first
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            } else null
+            val date = LocalDate.now()
+            val format = DateTimeFormatter.BASIC_ISO_DATE
+            val today = date.format(format)
+            val weekLater = date.plusDays(7).format(format)
+            val from = date.minusDays(14).format(format)
+            val to = date.plusDays(14).format(format)
+            val monday = date.minusDays(date.dayOfWeek.value - 1L)
+            val data = coroutineScope {
+                val period = async { repo.currentPeriod(refresh = true) }
+                val marks = async { repo.marks(period.await(), refresh = true) }
+                val homework = async { repo.homework(from, to, refresh = true) }
+                val schedule = async { repo.schedule(from, to, refresh = true) }
+                val messages = async { optional { repo.messages(refresh = true).first } }
+                val finals = async { optional { repo.finalAssessments(refresh = true) } }
+                // Weekly marks can span two grading periods.
+                val week = async {
+                    val current = period.await()
+                    val start = monday.format(format)
+                    val end = monday.plusDays(6).format(format)
+                    if (current == null || current.start > start || current.end < end ||
+                        current.start.length != 8 || current.end.length != 8) {
+                        optional { repo.marksRange(start, end, refresh = true) }
+                    }
+                }
+                val result = SyncData(marks.await(), homework.await(), schedule.await(), messages.await())
+                finals.await()
+                week.await()
+                result
+            }
+            val (marks, hw, schedule, inbox) = data
 
             val newMarks = marks.flatMap { s ->
                 s.marks.map { m -> Triple(s.name, m.value, m.date) }
             }
-            val newHw = hw.flatMap { d -> d.items.map { Triple(d.date, it.subject, it.text) } }
-            val newLessons = schedule.flatMap { d ->
+            val newHw = hw.filter { it.date in today..weekLater }.flatMap { d -> d.items.map { Triple(d.date, it.subject, it.text) } }
+            val newLessons = schedule.filter { it.date in today..weekLater }.flatMap { d ->
                 d.lessons.map { Triple(d.date, it.num.toString(), it.name) }
             }
 
@@ -81,6 +102,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 }
 
                 repo.saveSnapshot(session, next)
+                app.sessionManager.recordSync(current)
                 dev.eljurx.ui.widget.WidgetRefresher.refresh(applicationContext)
                 repo.revision.value++
                 Result.success()
@@ -90,6 +112,21 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         } catch (e: Exception) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
+    }
+
+    private data class SyncData(
+        val marks: List<dev.eljurx.data.SubjectMarks>,
+        val homework: List<dev.eljurx.data.HomeworkDay>,
+        val schedule: List<dev.eljurx.data.ScheduleDay>,
+        val messages: List<MessagePreview>?,
+    )
+
+    private suspend fun <T> optional(load: suspend () -> T): T? = try {
+        load()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     private fun postChanges(changes: EljurRepository.Snapshot, inbox: List<MessagePreview>, today: String) {
@@ -121,7 +158,9 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         private const val WORK_NAME = "eljur_periodic_sync"
 
         fun syncNow(context: Context): java.util.UUID {
-            val request = androidx.work.OneTimeWorkRequestBuilder<SyncWorker>().build()
+            val request = androidx.work.OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "eljur_sync_now", ExistingWorkPolicy.REPLACE, request
             )

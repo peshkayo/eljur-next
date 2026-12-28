@@ -1,6 +1,7 @@
 package dev.eljurx
 
 import android.app.Application
+import dev.eljurx.data.Connectivity
 import dev.eljurx.data.FileDownloads
 import dev.eljurx.ui.widget.WidgetRefresher
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ import java.io.File
 
 class EljurApp : Application() {
 
+    val connectivity by lazy { Connectivity(this) }
     lateinit var sessionManager: SessionManager
         private set
     lateinit var api: EljurApi
@@ -28,7 +30,7 @@ class EljurApp : Application() {
         super.onCreate()
         sessionManager = SessionManager(this)
         api = EljurApi()
-        repository = EljurRepository(api, sessionManager, cacheDir)
+        repository = EljurRepository(api, sessionManager, cacheDir, noBackupFilesDir) { connectivity.online.value }
         Notifier.ensureChannels(this)
         CoroutineScope(Dispatchers.IO).launch {
             // Discard the old shared cache. Preserve explicitly downloaded files.

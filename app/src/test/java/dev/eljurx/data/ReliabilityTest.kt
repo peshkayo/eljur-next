@@ -46,7 +46,7 @@ class ReliabilityTest {
 
     @Test fun refreshPreservesOfflineCopyAndPropagatesApiErrors() = runBlocking {
         suspend fun request(force: Boolean, load: suspend () -> kotlinx.serialization.json.JsonObject) =
-            cache.get("a", "getmarks", emptyMap(), force, { true }, load)
+            cache.get("a", "getmarks", emptyMap(), force, { true }, fetch = load)
         request(false) { first }
         assertTrue(runCatching { request(true) { throw IOException() } }.isFailure)
         folder.root.walk().filter { it.extension == "json" }.forEach { it.setLastModified(1) }

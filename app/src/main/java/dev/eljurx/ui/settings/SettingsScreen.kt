@@ -68,6 +68,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val app = context.applicationContext as EljurApp
     val session by app.sessionManager.session.collectAsState(initial = dev.eljurx.data.Session())
     val repo = app.repository
+    val online by app.connectivity.online.collectAsState()
     val scope = rememberCoroutineScope()
     val btnShape = dev.eljurx.ui.theme.appButtonShape(session.buttonStyle)
     val (profileState, _) = loadData(session.profileJson, session.studentId) {
@@ -321,6 +322,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+            Text(dev.eljurx.ui.syncTime(session.lastSync), style = MaterialTheme.typography.bodySmall)
             // действия
             Button(
                 onClick = {
@@ -338,7 +340,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                         WorkInfo.State.SUCCEEDED -> "Данные обновлены"
                         WorkInfo.State.FAILED -> "Не удалось обновить данные"
                         WorkInfo.State.CANCELLED -> "Синхронизация отменена"
-                        WorkInfo.State.ENQUEUED -> if ((info?.runAttemptCount ?: 0) > 0) {
+                        WorkInfo.State.ENQUEUED -> if (!online) "Обновим при подключении к интернету"
+                        else if ((info?.runAttemptCount ?: 0) > 0) {
                             "Не удалось обновить данные. Повторим позже"
                         } else "Ожидаем запуска…"
                         else -> "Обновляем данные…"

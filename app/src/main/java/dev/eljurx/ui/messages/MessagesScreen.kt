@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import dev.eljurx.EljurApp
 import dev.eljurx.ui.Loadable
 import dev.eljurx.data.MessagePreview
+import dev.eljurx.data.HomeworkFile
+import dev.eljurx.ui.homework.AttachmentDialog
+import dev.eljurx.ui.homework.FileRow
 import dev.eljurx.ui.linkify
 import dev.eljurx.ui.loadData
 import kotlinx.coroutines.CancellationException
@@ -66,7 +70,9 @@ fun MessagesScreen() {
     val repo = app.repository
     val scope = rememberCoroutineScope()
 
-    var inbox by remember { mutableStateOf(InboxPages()) }
+    val online by app.connectivity.online.collectAsState()
+    val revision = dev.eljurx.ui.LocalRevision.current
+    var inbox by remember(revision) { mutableStateOf(InboxPages()) }
     var query by rememberSaveable { mutableStateOf("") }
     var requestedPage by remember { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
@@ -74,21 +80,26 @@ fun MessagesScreen() {
     var loading by remember(searching, requestedPage, retry) { mutableStateOf(false) }
     var error by remember(searching, requestedPage, retry) { mutableStateOf<String?>(null) }
     var openMessage by remember { mutableStateOf<MessagePreview?>(null) }
-    val list = remember(inbox, query) { inbox.matching(query) }
+    val list by androidx.compose.runtime.produceState(inbox.messages, inbox, query) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { inbox.matching(query) }
+    }
     val scroll = rememberLazyListState()
 
     LaunchedEffect(query) {
         if (searching || scroll.firstVisibleItemIndex > 0) scroll.scrollToItem(0)
     }
-    LaunchedEffect(searching, requestedPage, retry) {
+    LaunchedEffect(searching, requestedPage, retry, revision) {
+        error = null
         if (searching) delay(300)
         try {
             while (true) {
                 val page = inbox.nextPage ?: break
                 if (!searching && page > requestedPage) break
                 loading = true
-                val (messages, total) = repo.messages(page)
-                inbox = inbox.append(messages, total)
+                val previous = inbox
+                dev.eljurx.data.loadSavedFirst({ repo.messages(page) }) { (messages, total) ->
+                    inbox = previous.append(messages, total)
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -153,11 +164,18 @@ fun MessagesScreen() {
     }
 
     openMessage?.let { preview ->
-        val (detailState, retryDetail) = loadData(preview.id) {
+        val (detailState, retryDetail) = loadData(preview.id, online) {
             repo.messageInfo(preview.id) ?: error("Не удалось загрузить сообщение")
         }
         val detail = (detailState as? Loadable.Ok)?.value
-        var replyText by remember { mutableStateOf("") }
+        var replyText by rememberSaveable(preview.id) { mutableStateOf<String?>(null) }
+        var accountScope by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(preview.id) {
+            val id = app.sessionManager.current().scopeId
+            if (replyText == null) replyText = app.sessionManager.draft(id, preview.id)
+            accountScope = id
+        }
+        var attachment by remember { mutableStateOf<HomeworkFile?>(null) }
         var sending by remember { mutableStateOf(false) }
         var sendError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
@@ -182,28 +200,36 @@ fun MessagesScreen() {
                         }
                         else -> {
                             Text(linkify(preview.shortText))
-                            Text("Не удалось загрузить сообщение", color = MaterialTheme.colorScheme.error)
+                            Text(if (online) "Не удалось загрузить сообщение" else "Полный текст ещё не сохранён",
+                                color = MaterialTheme.colorScheme.error)
                             TextButton(onClick = retryDetail) { Text("Повторить") }
                         }
                     }
                     detail?.files?.takeIf { it.isNotEmpty() }?.let { files ->
                         Spacer(Modifier.height(10.dp))
                         files.forEach { (name, url) ->
-                            Text(
-                                linkify("📎 $name — $url"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            val file = HomeworkFile(name, url)
+                            FileRow(file) { attachment = file }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
-                        value = replyText,
-                        onValueChange = { replyText = it },
+                        value = replyText.orEmpty(),
+                        enabled = accountScope != null && !sending,
+                        onValueChange = { text ->
+                            replyText = text
+                            accountScope?.let { id ->
+                                scope.launch { app.sessionManager.saveDraft(id, preview.id, text) }
+                            }
+                        },
                         label = { Text("Ответить") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                     )
+                    if (!online) {
+                        Text("Черновик сохраняется на устройстве. Отправить ответ можно после подключения.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     sendError?.let {
                         Spacer(Modifier.height(6.dp))
                         Text(it, color = MaterialTheme.colorScheme.error,
@@ -213,14 +239,15 @@ fun MessagesScreen() {
             },
             confirmButton = {
                 TextButton(
-                    enabled = replyText.isNotBlank() && !sending,
+                    enabled = online && accountScope != null && !replyText.isNullOrBlank() && !sending,
                     onClick = {
                         scope.launch {
                             sending = true
                             sendError = null
-                            runCatching { repo.sendReply(preview.id, replyText) }
+                            runCatching { repo.sendReply(preview.id, replyText.orEmpty()) }
                                 .onFailure { sendError = it.message ?: "Не удалось отправить" }
                                 .onSuccess {
+                                    accountScope?.let { app.sessionManager.saveDraft(it, preview.id, "") }
                                     replyText = ""
                                     openMessage = null
                                 }
@@ -233,6 +260,9 @@ fun MessagesScreen() {
                 TextButton(enabled = !sending, onClick = { openMessage = null }) { Text("Закрыть") }
             },
         )
+        attachment?.let { file ->
+            accountScope?.let { id -> AttachmentDialog(file, id) { attachment = null } }
+        }
     }
 }
 

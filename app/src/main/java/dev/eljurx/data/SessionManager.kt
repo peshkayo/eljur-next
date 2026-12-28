@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private val accountKey = stringPreferencesKey("account_id")
@@ -62,6 +63,7 @@ data class Session(
     val notifyMessages: Boolean = false,
     val quietHoursEnabled: Boolean = false,
     val quietHours: QuietHours = QuietHours(),
+    val lastSync: Long = 0L,
     val syncIntervalHours: Int = 3,
     val doneHomework: Set<String> = emptySet(),
     val pinnedHomework: Set<String> = emptySet(),
@@ -117,13 +119,26 @@ class SessionManager(private val context: Context) {
         ?: ((this[Keys.NOTIFY_MARKS]?.toBoolean() ?: true) ||
             (this[Keys.NOTIFY_HOMEWORK]?.toBoolean() ?: true))
 
+    private var cachedProfile: String? = null
+    private var cachedStudents: List<Student> = emptyList()
+
+    @Synchronized
+    private fun students(profile: String?): List<Student> {
+        if (profile != cachedProfile) {
+            cachedStudents = profile?.let {
+                runCatching { parseStudents(Json.parseToJsonElement(it).jsonObject) }.getOrNull()
+            }.orEmpty()
+            cachedProfile = profile
+        }
+        return cachedStudents
+    }
+
     val session: Flow<Session> = context.dataStore.data.map { p ->
         val student = p[studentKey].orEmpty()
-        val rules = p[Keys.PROFILE_JSON]?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
         Session(
             accountId = p[accountKey].orEmpty(),
             studentId = student,
-            students = rules?.let(::parseStudents).orEmpty(),
+            students = students(p[Keys.PROFILE_JSON]),
             token = p[Keys.TOKEN] ?: "",
             vendor = p[Keys.VENDOR] ?: "",
             login = p[Keys.LOGIN] ?: "",
@@ -139,6 +154,7 @@ class SessionManager(private val context: Context) {
                 p[Keys.QUIET_START]?.toIntOrNull()?.takeIf { it in 0..1439 } ?: QuietHours().start,
                 p[Keys.QUIET_END]?.toIntOrNull()?.takeIf { it in 0..1439 } ?: QuietHours().end,
             ),
+            lastSync = p[syncKey(student)]?.toLongOrNull() ?: 0L,
             syncIntervalHours = p[Keys.SYNC_HOURS]?.toIntOrNull() ?: 3,
             doneHomework = p[homeworkKey(Keys.DONE_HOMEWORK, student)] ?: emptySet(),
             pinnedHomework = p[homeworkKey(Keys.PINNED_HOMEWORK, student)] ?: emptySet(),
@@ -148,6 +164,19 @@ class SessionManager(private val context: Context) {
             buttonStyle = p[Keys.BUTTON_STYLE] ?: "round",
             styleId = p[Keys.STYLE_ID] ?: "material",
         )
+    }.distinctUntilChanged()
+
+    private fun draftKey(scope: String, id: String) = stringPreferencesKey("draft:${cacheId(scope)}:$id")
+
+    suspend fun draft(scope: String, id: String): String =
+        context.dataStore.data.first()[draftKey(scope, id)].orEmpty()
+
+    suspend fun saveDraft(scope: String, id: String, text: String) {
+        context.dataStore.edit { prefs ->
+            if ("${prefs[accountKey]}:${prefs[studentKey].orEmpty()}" != scope) return@edit
+            val key = draftKey(scope, id)
+            if (text.isEmpty()) prefs.remove(key) else prefs[key] = text
+        }
     }
 
     suspend fun saveAuth(session: Session) {
@@ -217,6 +246,16 @@ class SessionManager(private val context: Context) {
 
     suspend fun setQuietTime(start: Boolean, minute: Int) {
         context.dataStore.edit { it[if (start) Keys.QUIET_START else Keys.QUIET_END] = minute.toString() }
+    }
+
+    private fun syncKey(student: String) = stringPreferencesKey("last_sync:$student")
+
+    suspend fun recordSync(session: Session) {
+        context.dataStore.edit { prefs ->
+            if (prefs[accountKey] == session.accountId) {
+                prefs[syncKey(session.studentId)] = System.currentTimeMillis().toString()
+            }
+        }
     }
 
     suspend fun setSyncIntervalHours(hours: Int) {

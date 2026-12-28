@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import dev.eljurx.data.EljurRepository
 import dev.eljurx.data.HomeworkItem
 import dev.eljurx.data.MarkItem
+import dev.eljurx.data.loadSavedFirst
 import dev.eljurx.data.SubjectMarks
 import kotlinx.coroutines.CancellationException
 
@@ -60,13 +61,13 @@ sealed interface Loadable<out T> {
 fun <T> loadData(vararg keys: Any?, loader: suspend () -> T): Pair<Loadable<T>, () -> Unit> {
     var tick by remember { mutableIntStateOf(0) }
     val state by produceState<Loadable<T>>(Loadable.Loading, *keys, tick) {
-        value = Loadable.Loading
-        value = try {
-            Loadable.Ok(loader())
+        if (value !is Loadable.Ok) value = Loadable.Loading
+        try {
+            loadSavedFirst(loader) { value = Loadable.Ok(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Loadable.Err(e.message ?: "Ошибка загрузки")
+            value = Loadable.Err(e.message ?: "Ошибка загрузки")
         }
     }
     return state to { tick++ }

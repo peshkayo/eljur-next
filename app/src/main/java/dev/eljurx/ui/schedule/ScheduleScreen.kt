@@ -45,7 +45,7 @@ fun ScheduleScreen() {
     val app = LocalContext.current.applicationContext as EljurApp
     val repo = app.repository
 
-    var weekOffset by remember { mutableIntStateOf(0) }
+    var weekOffset by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val keys = weekKeys(weekOffset)
 
     // кэш по неделям: соседние недели предзагружаются — свайп бесшовный
@@ -54,7 +54,7 @@ fun ScheduleScreen() {
     }
 
     val todayKey = EljurRepository.todayKey()
-    var selectedKey by remember { mutableStateOf(todayKey) }
+    var selectedKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(todayKey) }
 
     fun setWeekOffset(newOffset: Int) {
         val newKeys = weekKeys(newOffset)

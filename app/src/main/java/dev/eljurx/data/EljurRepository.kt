@@ -21,10 +21,12 @@ class EljurRepository(
     private val api: EljurApi,
     private val sessionManager: SessionManager,
     private val cacheDir: File,
+    storage: File,
+    connected: () -> Boolean,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val cache = ResponseCache(File(cacheDir, "accounts"))
+    private val cache = ResponseCache(File(storage, "accounts"), File(cacheDir, "accounts"), connected)
     val sessionLock = Mutex()
     val syncLock = Mutex()
     val revision = MutableStateFlow(0)
@@ -95,33 +97,33 @@ class EljurRepository(
         } ?: ps.lastOrNull()
     }
 
-    suspend fun schedule(from: String, to: String, refresh: Boolean = false): List<ScheduleDay> = authed { s ->
+    suspend fun schedule(from: String, to: String, refresh: Boolean = false, requiredDay: String? = null): List<ScheduleDay> = authed { s ->
         val result = callCached(
             "getschedule", s,
-            mapOf("days" to "$from-$to", "rings" to "true"), refresh,
+            mapOf("days" to "$from-$to", "rings" to "true"), refresh, requiredDay = requiredDay,
         )
         parseScheduleDays(result, s.studentId)
     }
 
-    suspend fun homework(from: String, to: String, refresh: Boolean = false): List<HomeworkDay> = authed { s ->
-        val result = callCached("gethomework", s, mapOf("days" to "$from-$to"), refresh)
+    suspend fun homework(from: String, to: String, refresh: Boolean = false, requiredDay: String? = null): List<HomeworkDay> = authed { s ->
+        val result = callCached("gethomework", s, mapOf("days" to "$from-$to"), refresh, requiredDay = requiredDay)
         parseHomeworkDays(result, s.studentId).sortedBy { it.date }
     }
 
     suspend fun marks(period: Period? = null, refresh: Boolean = false): List<SubjectMarks> = authed { s ->
         val params = mutableMapOf<String, String>()
         if (period != null) params["days"] = "${period.start}-${period.end}"
-        val result = callCached("getmarks", s, params, refresh)
+        val result = callCached("getmarks", s, params, refresh, periodMarks = true)
         parseMarks(result, s.studentId)
     }
 
     /** Оценки за произвольный диапазон дат yyyyMMdd. */
-    suspend fun marksRange(from: String, to: String): List<SubjectMarks> = authed { s ->
-        parseMarks(callCached("getmarks", s, mapOf("days" to "$from-$to")), s.studentId)
+    suspend fun marksRange(from: String, to: String, refresh: Boolean = false): List<SubjectMarks> = authed { s ->
+        parseMarks(callCached("getmarks", s, mapOf("days" to "$from-$to"), refresh), s.studentId)
     }
 
-    suspend fun finalAssessments(): List<FinalAssessment> = authed { s ->
-        parseFinalAssessments(callCached("getfinalassessments", s), s.studentId)
+    suspend fun finalAssessments(refresh: Boolean = false): List<FinalAssessment> = authed { s ->
+        parseFinalAssessments(callCached("getfinalassessments", s, refresh = refresh), s.studentId)
     }
 
     suspend fun messages(page: Int = 1, folder: String = "inbox", refresh: Boolean = false): Pair<List<MessagePreview>, Int> = authed { s ->
@@ -213,8 +215,13 @@ class EljurRepository(
         s: Session,
         params: Map<String, String> = emptyMap(),
         refresh: Boolean = false,
+        periodMarks: Boolean = false,
+        requiredDay: String? = null,
     ): JsonObject = cache.get(s.accountId, method, params, refresh,
         active = { sessionManager.current().accountId == s.accountId },
+        student = s.studentId,
+        periodMarks = periodMarks,
+        requiredDay = requiredDay,
     ) {
         val response = api.call(method, s.vendor, s.token, params)
         if (method == "getmessageinfo" && response.obj("message") == null) {
@@ -226,7 +233,7 @@ class EljurRepository(
     private suspend fun <T> authed(block: suspend (Session) -> T): T {
         val s = sessionManager.current()
         if (!s.isLoggedIn) throw ApiException("Не выполнен вход")
-        val result = block(s)
+        val result = withContext(Dispatchers.Default) { block(s) }
         if (sessionManager.current().scopeId != s.scopeId) throw ApiException("Аккаунт изменился")
         return result
     }

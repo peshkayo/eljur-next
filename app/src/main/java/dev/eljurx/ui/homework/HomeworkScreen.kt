@@ -72,7 +72,7 @@ fun HomeworkScreen() {
     val session by app.sessionManager.session.collectAsState(initial = Session())
     val scope = rememberCoroutineScope()
 
-    var weekOffset by remember { mutableIntStateOf(0) }
+    var weekOffset by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val keys = weekKeys(weekOffset)
 
     // кэш по неделям: соседние недели предзагружаются — свайп бесшовный
@@ -85,7 +85,7 @@ fun HomeworkScreen() {
     var fileDialog by remember { mutableStateOf<HomeworkFile?>(null) }
 
     val todayKey = EljurRepository.todayKey()
-    var selectedKey by remember { mutableStateOf(todayKey) }
+    var selectedKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(todayKey) }
 
     fun setWeekOffset(newOffset: Int) {
         val newKeys = weekKeys(newOffset)
@@ -169,7 +169,7 @@ fun HomeworkScreen() {
     }
 
     fileDialog?.let { f ->
-        HomeworkFileDialog(f, session.scopeId, onDismiss = { fileDialog = null })
+        AttachmentDialog(f, session.scopeId, onDismiss = { fileDialog = null })
     }
 }
 
@@ -263,7 +263,7 @@ private fun HomeworkCard(
 }
 
 @Composable
-private fun FileRow(f: HomeworkFile, onClick: () -> Unit) {
+internal fun FileRow(f: HomeworkFile, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -287,11 +287,18 @@ private fun FileRow(f: HomeworkFile, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HomeworkFileDialog(f: HomeworkFile, accountScope: String, onDismiss: () -> Unit) {
+internal fun AttachmentDialog(f: HomeworkFile, accountScope: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+
+    val app = context.applicationContext as EljurApp
+    val online by app.connectivity.online.collectAsState()
+    var saved by remember(f, accountScope) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(f, accountScope) {
+        saved = FileDownloads.isSaved(context, accountScope, f)
+    }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
@@ -300,6 +307,7 @@ private fun HomeworkFileDialog(f: HomeworkFile, accountScope: String, onDismiss:
             busy = true
             try {
                 val file = FileDownloads.download(context, accountScope, f.url, f.name)
+                saved = true
                 toast(if (openAfter) "Открываю ${file.name}" else "Сохранено: ${file.name}")
                 if (openAfter) {
                     runCatching { FileDownloads.open(context, file) }
@@ -322,8 +330,12 @@ private fun HomeworkFileDialog(f: HomeworkFile, accountScope: String, onDismiss:
             Column {
                 FileAction(
                     icon = { Icon(Icons.Filled.Download, null) },
-                    label = "Скачать",
-                    enabled = !busy,
+                    label = when {
+                        saved -> "Сохранено на устройстве"
+                        !online -> "Для скачивания нужен интернет"
+                        else -> "Скачать для офлайн-доступа"
+                    },
+                    enabled = online && !saved && !busy,
                 ) { download(openAfter = false) }
                 FileAction(
                     icon = {
@@ -332,8 +344,12 @@ private fun HomeworkFileDialog(f: HomeworkFile, accountScope: String, onDismiss:
                             strokeWidth = 2.dp,
                         ) else Icon(Icons.Filled.OpenInBrowser, null)
                     },
-                    label = if (busy) "Загрузка…" else "Скачать и открыть",
-                    enabled = !busy,
+                    label = when {
+                        busy -> "Загрузка…"
+                        saved -> "Открыть файл"
+                        else -> "Скачать и открыть"
+                    },
+                    enabled = !busy && (online || saved),
                 ) { download(openAfter = true) }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 FileAction(
@@ -349,7 +365,7 @@ private fun HomeworkFileDialog(f: HomeworkFile, accountScope: String, onDismiss:
                 FileAction(
                     icon = { Icon(Icons.Filled.OpenInBrowser, null) },
                     label = "Открыть в браузере",
-                    enabled = !busy,
+                    enabled = !busy && online,
                 ) {
                     openUrl(context, f.url)
                     onDismiss()
